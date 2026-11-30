@@ -21,8 +21,9 @@ Open http://localhost:8788/work on a phone-sized window, press "Start the sample
 | `npm run build` | Static frontend to `dist/` |
 | `npm run preview` | Production build served by the Worker locally |
 | `npm run migrate:local` | Applies `migrations/` to the local D1 |
+| `npm run walkthrough` | Rebuilds `walkthrough/standalone.html` from `public/walkthrough/` |
 | `npm run seed` | Against a running local server: starts a demo workspace, resets it, checks both seeds match |
-| `npm test` | Vitest: ledger, report checks, photo bytes, API (sync, conflicts, uploads, revisions, customer link) |
+| `npm test` | Vitest: ledger, report checks, mocked live call, photo bytes, API (sync, conflicts, uploads, revisions, customer link, pilot interest), skill checker |
 | `npm run e2e` | Playwright on Chromium and WebKit against the built app with a fresh local D1, plus a Chromium project with a fake camera; also writes `evidence/` |
 | `npm run typecheck` | `tsc --noEmit` |
 
@@ -50,6 +51,34 @@ Sample tools on the technician screen add a second device (for a conflict) and a
 | Pricing page and pilot-interest form | Real page at `/pricing` with a price hypothesis labeled as not on sale. The form stores email, company, note and consent in D1; nothing reads it back; 20 per hour at most. |
 | Camera | The live-preview capture path is tested with Chromium's fake media stream. No real phone camera has been used. |
 | Pilot sign-in, work-order creation, scheduling edits, branded reports, billing, deployment | Not built. |
+
+## Walkthrough
+
+`/walkthrough/` is a self-contained page: capture with no signal, send twice, see which draft lines code lets stand, approve, accept, and see what an edit does. No sign-in, no API call. The same thing as one file with no network requests is `walkthrough/standalone.html` (rebuild with `npm run walkthrough`); `walkthrough/ARTIFACT_PROMPT.md` is a prompt that recreates it as a Claude.ai Artifact.
+
+## Claude Code skill: assemble a reviewed job report
+
+`.claude/skills/assemble-job-report/` is a project skill for the product's core task: given technician notes, photo descriptions with IDs and a checklist, draft claimed work, observed evidence, uncertain items and missing photos, each attributed to an ID, never certifying hidden repair quality or safety. It comes with a dependency-free checker that applies the same gate as the product, and needs no API key.
+
+- **In this repository:** open it in Claude Code and run `/assemble-job-report examples/job-input.json`.
+- **As a plugin elsewhere:** the repository carries `.claude-plugin/plugin.json`. Clone it and start Claude Code with `claude --plugin-dir /path/to/fieldproof`, or add the repository to a plugin marketplace you use and install `fieldproof` from there.
+- **Check a draft by hand:** `node .claude/skills/assemble-job-report/check.mjs examples/job-input.json examples/job-draft.json` (exit 0), and the same with `examples/job-draft-flawed.json` (exit 1: one invented photo ID rejected, one safety claim moved to uncertain).
+
+`examples/completion-report-FP-2262.json` and `.pdf` are the export the demo produces: the customer copy of the sample job.
+
+## Documents
+
+| File | What it covers |
+|---|---|
+| `docs/ARCHITECTURE.md` | Data flow, the model and code boundary, the ledger |
+| `docs/API.md` | Every endpoint |
+| `docs/DATA_SOURCES.md` | Every fixture, asset and font with origin, license and size |
+| `docs/TESTING.md` | How to run each suite and what each acceptance test proves |
+| `docs/LIMITATIONS.md` | What is fixture-only, untested or missing |
+| `docs/DEPLOYMENT.md` | First deploy, redeploy, rollback, secrets by name, data deletion |
+| `docs/VISUAL_DESIGN.md`, `docs/MOTION_SYSTEM.md` | Tokens, type roles, compositions, the three uses of motion |
+| `evidence/lighthouse.md`, `evidence/scale.md` | Lab measurements and the local scale note |
+| `CASE_STUDY.md` | The buyer decision, one tradeoff, measured results |
 
 ## Offline on iPhone, plainly
 

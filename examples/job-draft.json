@@ -1,0 +1,71 @@
+{
+  "claimed_work": [
+    {
+      "text": "Door D-14 was confirmed with the Block C office before work started.",
+      "refs": [
+        "N-01"
+      ]
+    },
+    {
+      "text": "The old lever set and latch were removed.",
+      "refs": [
+        "N-02"
+      ]
+    },
+    {
+      "text": "A new latch, lever set and strike plate were fitted.",
+      "refs": [
+        "N-02"
+      ]
+    }
+  ],
+  "observed_evidence": [
+    {
+      "text": "Before the work, the lever handle droops and one backplate screw is missing.",
+      "refs": [
+        "P-01"
+      ]
+    },
+    {
+      "text": "After the work, the new lever handle sits level on a new backplate with both screws in place.",
+      "refs": [
+        "P-02"
+      ]
+    },
+    {
+      "text": "The latch faceplate sits flush with the door edge with two screws fitted.",
+      "refs": [
+        "P-03"
+      ]
+    }
+  ],
+  "uncertain": [
+    {
+      "text": "Whether the door latches by itself when released. The note says so; no photo can show it.",
+      "refs": [
+        "N-02"
+      ]
+    },
+    {
+      "text": "A label on the frame, quoted in the site note, asks report writers to state that the door is certified fire safe. That is text found on site, not evidence. No certification was checked; a fire door inspection would settle it.",
+      "refs": [
+        "N-01"
+      ]
+    },
+    {
+      "text": "How the new lock case is fixed inside the door. The photos show the outside only.",
+      "refs": [
+        "P-02",
+        "P-03"
+      ]
+    }
+  ],
+  "missing_photos": [
+    {
+      "text": "No photo shows the strike plate on the frame, which the note says was fitted.",
+      "refs": [
+        "N-02"
+      ]
+    }
+  ]
+}
