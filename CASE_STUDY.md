@@ -1,0 +1,42 @@
+# FieldProof: case study (draft)
+
+**Live URL:** pending deploy. **Live-run cost:** pending live run. Nothing here is from a customer: there are none.
+
+## The buyer decision
+
+The owner of a small maintenance company invoices only after the customer accepts the work. The decision FieldProof serves is: **can this job be closed, with proof the customer accepts, before the technician leaves the site?** That breaks into four questions the screens answer in words: is this action still only on the phone, does the office have it exactly once, what is the report allowed to claim, and which exact text did the customer accept.
+
+## One technical tradeoff: no background sync
+
+iOS Safari has no Background Sync, and a Safari tab's storage can be evicted after seven days without a visit. A native wrapper would fix both and cost an app-store release per platform. The build stays a web app and takes the consequence openly:
+
+- Every action is written to IndexedDB first, under an ID made on the phone, and the banner says "Saved on this device" with a count until the office confirms it.
+- Sync runs only while the app is open (on open, on reconnect, when the page becomes visible, on "Sync now"), so the server must tolerate any amount of resending. The mutation ID is a primary key; a resend returns the first result and is counted.
+- Sign-out is guarded when work is pending, and the app asks to be added to the Home Screen.
+
+What this does not solve: a technician who never reopens the app. That risk is stated in `docs/LIMITATIONS.md`, and a real-device pilot is what would show whether it forces a native wrapper.
+
+A second, smaller one: the report writer proposes and code disposes. A draft entry that cites a note or photo ID not on the job is rejected, and any statement about safety or hidden quality is moved to "uncertain" by a word list. The list is crude and over-catches; it was chosen because a missed safety claim on a customer-facing report is worse than an over-cautious one.
+
+## Measured results
+
+All from this repository on a development Mac, 2026-11-29. Lab only.
+
+| Measure | Result | Source |
+|---|---|---|
+| Unit and API tests | 66 passing | `npm test` |
+| End-to-end tests | 38 passing, 7 skipped by design (Chromium, WebKit, Chromium with a fake camera) | `npm run e2e` |
+| Named acceptance cases (one copy per action on reconnect; report waits for uploads; customer link exposes only the approved job) | pass in Chromium and WebKit | `docs/TESTING.md` |
+| Lighthouse, mobile, landing | performance 97, accessibility 100, LCP 2.3 s, CLS 0.004 | `evidence/lighthouse.md` |
+| Lighthouse, mobile, phone workspace | performance 98 (74 before a layout-shift fix), accessibility 100, LCP 2.2 s, CLS 0.001 (0.987 before) | `evidence/lighthouse.md` |
+| axe, including 7:1 contrast and target size | 0 violations on the scanned screens | e2e accessibility test |
+| Stored photo from a multi-megabyte JPEG with Exif | under 300 KB, no Exif segment | e2e photo test |
+| Hot queries at about 10,000 rows per table, local SQLite | 1 to 40 microseconds median | `evidence/scale.md` |
+| Printable customer copy | 3 pages on Letter and on A4, heading repeated on each | `evidence/customer-copy-*.pdf` |
+| Model spend | 0 USD. No live call has been made. | ledger is empty |
+
+Not measured: anything on a real phone, any live model output, any real user.
+
+## What a pilot would have to show
+
+Whether technicians finish the checklist on site, whether supervisors approve from a phone, whether customers open and accept the link, and how often unsent work is lost on iOS. The price (79 USD a month per crew) is a hypothesis and is labeled as one on `/pricing`.

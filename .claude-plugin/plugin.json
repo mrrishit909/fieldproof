@@ -1,0 +1,10 @@
+{
+  "name": "fieldproof",
+  "description": "Assemble a reviewed job report from technician notes, photo descriptions and a checklist: claimed work, observed evidence, uncertain items and missing photos, each attributed to an ID, never certifying hidden repair quality or safety. Includes a dependency-free checker.",
+  "version": "0.1.0",
+  "author": {
+    "name": "mrrishit909"
+  },
+  "repository": "https://github.com/mrrishit909/fieldproof",
+  "skills": "./.claude/skills"
+}
