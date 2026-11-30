@@ -1,4 +1,5 @@
 // Writes real screenshots of the built app into evidence/. Chromium only.
+import { copyFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { banner, capTitle, fresh, startTech, synced, ticks, toCustomerLink } from "./helpers";
 
@@ -51,6 +52,12 @@ for (const [w, h] of [[1440, 900], [1024, 768], [768, 1024], [390, 844]] as cons
         expect(pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g)!.length, `${format} pages`).toBeGreaterThan(1);
       }
     }
+    if (w === 1440 && process.env.UPDATE_EXAMPLES) {
+      // The export the demo produces, kept as a downloadable example. Rewritten only on request, so runs do not churn it.
+      const data = await (await outside.request.get(`/api/public/report/${href.slice(3)}`)).json();
+      writeFileSync("examples/completion-report-FP-2262.json", JSON.stringify(data, null, 2) + "\n");
+      copyFileSync("evidence/customer-copy-letter.pdf", "examples/completion-report-FP-2262.pdf");
+    }
     await outside.close();
     await page.goto("/no-such-page");
     await page.screenshot({ path: `evidence/404-${w}x${h}.png` });
@@ -82,3 +89,29 @@ test("screenshots of a loading state, an empty state and an error state with ret
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("No report draft yet");
 });
+
+// WCAG 1.4.10 reflow and 1.4.4 resize: 320 CSS px wide, and a 1280 px window zoomed to 200% (640 CSS px at 2x).
+for (const [name, viewport, deviceScaleFactor] of [["reflow-320", { width: 320, height: 640 }, 1], ["zoom-200", { width: 640, height: 450 }, 2]] as const) {
+  test(`${name}: landing and workspace reflow with no horizontal scrolling and nothing cut off`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport, deviceScaleFactor });
+    const page = await ctx.newPage();
+    const fits = async (label: string) => {
+      const wide = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.classList.contains("vh")).slice(0, 6).map((e) => `${e.tagName.toLowerCase()}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`));
+      expect(wide, `${label}: elements wider than the viewport`).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), label).toBeLessThanOrEqual(0);
+      const clipped = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("main button, main a, main h1, main h2, main h3, main label, .top a")]
+        .filter((e) => e.offsetParent !== null).filter((e) => { const r = e.getBoundingClientRect(); return r.right > innerWidth + 1 || r.left < -1; }).map((e) => (e.textContent ?? "").trim().slice(0, 30)));
+      expect(clipped, label).toEqual([]);
+    };
+    await page.goto("/");
+    await page.evaluate(() => document.fonts.ready);
+    await fits("landing");
+    await page.screenshot({ path: `evidence/${name}-landing.png`, fullPage: true });
+    await startTech(page);
+    await ticks(page);
+    await page.waitForTimeout(400);
+    await fits("workspace");
+    await page.screenshot({ path: `evidence/${name}-workspace.png`, fullPage: true });
+    await ctx.close();
+  });
+}

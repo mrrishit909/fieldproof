@@ -273,6 +273,21 @@ test("phone first viewport at 390x844: banner, current job and the capture contr
   expect(await small(page)).toEqual([]);
 });
 
+test("landing at 768x1024: the record plate, the headline and the technician-screen action are all in the first viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto("/");
+  await page.evaluate(() => document.fonts.ready);
+  for (const el of [page.getByRole("heading", { level: 1 }), page.getByRole("link", { name: "Try the technician screen" }), page.locator(".rec-head"), page.locator(".cmp"), page.locator(".cmp-ctl")]) {
+    await expect(el).toBeVisible();
+    const b = (await el.boundingBox())!;
+    expect(b.y).toBeGreaterThanOrEqual(0);
+    expect(b.y + b.height).toBeLessThanOrEqual(1024);
+  }
+  await expect(page.getByRole("link", { name: "Try the technician screen" })).toHaveCount(1);   // one action per breakpoint, not two
+  await page.getByRole("link", { name: "Try the technician screen" }).click();
+  await expect(page).toHaveURL(/\/work$/);
+});
+
 test("accessibility: axe finds nothing on the main screens, including 7:1 contrast", async ({ page, browser }) => {
   const scan = async (p: Page, name: string) => {
     const aa = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
