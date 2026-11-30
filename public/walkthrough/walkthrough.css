@@ -1,0 +1,50 @@
+@font-face{font-family:"Barlow Condensed";font-weight:700;font-display:swap;src:url(/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"Atkinson Hyperlegible Next";font-weight:400;font-display:swap;src:url(/fonts/atkinson-hyperlegible-next-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Atkinson Hyperlegible Next";font-weight:700;font-display:swap;src:url(/fonts/atkinson-hyperlegible-next-latin-700-normal.woff2) format("woff2")}
+/*inline-from-here*/
+:root{--ink:#0B2545;--blue:#0B4F8A;--amber:#FFB000;--white:#FFFFFF;--mist:#E8EFF6;--rust:#8A2A0B;
+  --cond:"Barlow Condensed","Arial Narrow",sans-serif;--text:"Atkinson Hyperlegible Next",Verdana,system-ui,sans-serif}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font:400 1.0625rem/1.5 var(--text)}
+h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
+a{color:var(--blue);text-decoration-thickness:2px;text-underline-offset:3px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px;box-shadow:0 0 0 7px var(--amber)}
+.skip{position:absolute;left:8px;top:-80px;background:var(--amber);color:var(--ink);padding:12px 16px;font-weight:700}
+.skip:focus{top:8px}
+.top{background:var(--ink);color:var(--white);display:flex;align-items:center;gap:12px;padding:0 16px;min-height:52px}
+.brand{font:700 1.5rem/1 var(--cond);letter-spacing:.08em}.brand i{font-style:normal;color:var(--amber)}
+.tag{font:700 1rem/1 var(--cond);letter-spacing:.06em;text-transform:uppercase}
+main{max-width:60rem;margin:0 auto;padding:16px 16px 48px;display:grid;gap:16px}
+h1{font:700 2.25rem/1.05 var(--cond);text-transform:uppercase}
+.lede{max-width:40em}
+section{background:var(--white);border:2px solid var(--ink);padding:16px;display:grid;gap:12px}
+h2{font:700 1.5rem/1.15 var(--cond);text-transform:uppercase;letter-spacing:.03em}
+h2 .n{display:inline-block;min-width:1.6em;text-align:center;background:var(--blue);color:var(--white);border-radius:4px;margin-right:6px}
+h3{font:700 1.125rem/1.2 var(--cond);text-transform:uppercase;letter-spacing:.05em;border-bottom:2px solid var(--ink);padding-bottom:4px}
+.row,.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn,.sw{min-height:48px;padding:8px 16px;font:700 1rem/1.2 var(--text);color:var(--ink);background:var(--white);border:2px solid var(--ink);border-radius:6px;cursor:pointer}
+.btn.cap{background:var(--amber)}
+.btn:disabled{border-style:dashed;background:var(--mist);cursor:not-allowed}
+.sw{display:inline-flex;align-items:center;gap:10px;border-radius:28px;padding:4px 14px 4px 6px}
+.sw .t{width:52px;height:32px;border-radius:16px;border:2px solid var(--ink);position:relative;flex:none;background:var(--amber)}
+.sw .t::after{content:"";position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:50%;background:var(--ink);transition:transform .15s}
+.sw[aria-checked=true] .t{background:var(--white)}
+.sw[aria-checked=true] .t::after{transform:translateX(20px)}
+.banner{flex:1 1 14rem;padding:10px 12px;font:700 1.25rem/1.1 var(--cond);letter-spacing:.04em;text-transform:uppercase;border:2px solid var(--ink);transition:background-color .2s,color .2s}
+.banner.synced{background:var(--blue);color:var(--white)}
+.banner.device{background:var(--amber);color:var(--ink)}
+.cols{display:grid;gap:16px}
+.list li,.draft li{padding:8px 0;border-bottom:1px solid var(--ink);display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:1rem}
+.list:empty::after{content:"Nothing yet.";display:block;padding:8px 0;font-size:1rem}
+.chip,.ref{font:700 .9375rem/1 var(--cond);letter-spacing:.04em;text-transform:uppercase;padding:5px 7px;border:2px solid var(--ink);border-radius:4px;background:var(--white);color:var(--ink);white-space:nowrap}
+.chip.device,.chip.moved{background:var(--amber)}
+.chip.synced,.chip.ok{background:var(--blue);border-color:var(--blue);color:var(--white)}
+.chip.rejected{background:var(--rust);border-color:var(--rust);color:var(--white)}
+.draft li span.t{flex:1 1 16rem}
+.draft .verdict{flex-basis:100%;font-size:.9375rem;font-weight:700}
+.small{font-size:.9375rem}.why{font-weight:700}
+.record{border:2px dashed var(--ink);padding:10px 12px;font-weight:700}
+.record:empty{display:none}
+@media (min-width:768px){.cols{grid-template-columns:1fr 1fr}h1{font-size:3rem}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}

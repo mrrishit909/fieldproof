@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { GPS_MARK, JOB, actAsSupervisor, finishChecklist, banner, cap, capTitle, exifJpeg, fresh, gate, handover, note, office, samplePhotos, shellCached, startTech, synced, ticks, toCustomerLink } from "./helpers";
@@ -407,6 +408,45 @@ test("pricing: a labeled hypothesis, and a pilot form that stores privately with
   expect([await robots("/"), await robots("/pricing"), await robots("/work"), await robots("/report/FP-2262"), await robots("/api/session")]).toEqual([undefined, undefined, "noindex", "noindex", "noindex"]);
   expect(await (await page.request.get("/robots.txt")).text()).toContain("Allow: /pricing$");
 });
+
+for (const where of ["app", "standalone"] as const) {
+  test(`walkthrough (${where}): keyboard only, no sign-in, no API call; one copy per ID, code decides the draft, an edit voids the acceptance`, async ({ page }) => {
+    const requests: string[] = [];
+    page.on("request", (r) => requests.push(r.url()));
+    await page.goto(where === "app" ? "/walkthrough/" : "file://" + fileURLToPath(new URL("../walkthrough/standalone.html", import.meta.url)));
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Can this job be closed, with proof the customer accepts?");
+    const key = async (name: string | RegExp) => { await page.getByRole("button", { name }).focus(); await page.keyboard.press("Enter"); };
+    await page.getByRole("switch", { name: "Phone has signal" }).focus();
+    await page.keyboard.press("Space");
+    for (const n of [/^Record: Tick/, /^Record: Photo P-02/, /^Record: Note N-02/]) await key(n);
+    await expect(page.locator("#banner")).toHaveText("Saved on this device. 3 items waiting. No signal.");
+    await expect(page.locator("#office li")).toHaveCount(0);
+    await expect(page.locator("#draft li").nth(1)).toContainText("Rejected");          // the office has no P-02 yet
+    await expect(page.getByRole("button", { name: "Supervisor: approve revision 1" })).toBeDisabled();
+    await page.getByRole("switch", { name: "Phone has signal" }).focus();
+    await page.keyboard.press("Space");
+    await expect(page.locator("#banner")).toHaveText("Synchronized. 0 items waiting.");
+    await key("Send everything again (the reply was lost)");
+    await expect(page.locator("#repeats")).toHaveText("Office has 3 actions. Repeat sends ignored: 3.");
+    await expect(page.locator("#draft li")).toContainText(["Stands", "Stands", "Rejected", "Moved to uncertain", "Rejected"]);
+    await expect(page.locator("#why")).toHaveText("2 of 5 checklist actions have not reached the office yet. The report waits for them.");
+    await key(/^Record: Photo P-03/); await key(/^Record: Key handover/);
+    await expect(page.locator("#draft li").nth(2)).toContainText("Stands");
+    await expect(page.locator("#draft li").nth(4)).toContainText("Cites P-09, which the office does not have.");
+    await key("Supervisor: approve revision 1");
+    await expect(page.getByRole("button", { name: "Customer: accept this revision" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#record")).toContainText("Accepted by the customer, for revision 1 only.");
+    await page.keyboard.press("Enter");   // focus moved to the edit button
+    await expect(page.locator("#record")).toContainText("Revision 2 is a new draft. Revision 1 is kept unchanged");
+    await expect(page.locator("#record")).toContainText("acceptance of it no longer applies");
+    // No sign-in and no API call; the standalone file asks the network for nothing at all.
+    expect(requests.filter((u) => u.includes("/api/"))).toEqual([]);
+    if (where === "standalone") expect(requests.filter((u) => !u.startsWith("file:"))).toEqual([]);
+    const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(axe.violations.map((v) => v.id)).toEqual([]);
+  });
+}
 
 // These three intercept requests to stand in for a bad network. WebKit does not show a service worker controlled
 // page's requests to the interceptor, so the service worker is off here; the journey above runs with it on.

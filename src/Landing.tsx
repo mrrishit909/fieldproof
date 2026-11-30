@@ -12,11 +12,13 @@ export function Landing() {
       <div className="wrap">
         <div className="pitch ph">
           <h1 id="l-h1" tabIndex={-1}>Finish the job before you leave the site.</h1>
+          <Link className="btn cap mob" to="/work">Try the technician screen</Link>
         </div>
         <div className="pitch pr">
           <p>This is a sample completion record for one door. A technician builds it on a phone with no signal, a supervisor checks it, and the customer accepts one exact revision.</p>
           <p className="more">Each line says where it came from: a note or a photo. Anything a photo cannot show is listed as uncertain, not claimed.</p>
-          <Link className="btn cap" to="/work">Try the technician screen</Link>
+          <Link className="btn cap desk" to="/work">Try the technician screen</Link>
+          <p className="small"><a href="/walkthrough/">Two-minute walkthrough, no sign-in</a> · <Link to="/pricing">Planned pricing</Link></p>
           <div className="price">
             <b>$79 a month</b>
             One crew, up to five technicians. $12 for each extra technician. Planned price, not yet on sale.

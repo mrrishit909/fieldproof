@@ -365,14 +365,21 @@ describe("pilot interest", () => {
     for (const cookie of [undefined, s.cookie, await w.as(s.cookie, "sup")]) expect((await w.call("GET", "/api/pilot-interest", cookie)).status).toBe(404);
     expect((await w.call("GET", "/pricing")).status).toBe(200);
   });
-  it("is rate-capped", async () => {
-    const w = world();
-    for (let i = 0; i < 20; i++) expect((await w.call("POST", "/api/pilot-interest", undefined, { ...ok, email: `a${i}@example.org` })).status).toBe(201);
-    const over = await w.call("POST", "/api/pilot-interest", undefined, ok);
-    expect([over.status, over.json.error.code]).toEqual([429, "too_many"]);
+  it("is rate-capped per visitor and overall, and stores a hash, never the address", async () => {
+    const w = world(), from = (ip: string) => ({ "CF-Connecting-IP": ip });
+    for (let i = 0; i < 3; i++) expect((await w.call("POST", "/api/pilot-interest", undefined, ok, from("203.0.113.7"))).status).toBe(201);
+    const mine = await w.call("POST", "/api/pilot-interest", undefined, ok, from("203.0.113.7"));
+    expect([mine.status, mine.json.error.code]).toEqual([429, "too_many"]);
+    expect((await w.call("POST", "/api/pilot-interest", undefined, ok, from("203.0.113.8"))).status).toBe(201);   // another visitor is not affected
+    const rows = w.raw.prepare("SELECT DISTINCT visitor_hash FROM pilot_interest").all() as { visitor_hash: string }[];
+    expect(rows).toHaveLength(2);
+    for (const r of rows) { expect(r.visitor_hash).toMatch(/^[0-9a-f]{32}$/); expect(r.visitor_hash).not.toContain("203"); }
+    // The overall cap still holds when every request comes from a different address.
+    for (let i = 0; i < 16; i++) expect((await w.call("POST", "/api/pilot-interest", undefined, ok, from(`198.51.100.${i}`))).status).toBe(201);
+    expect((await w.call("POST", "/api/pilot-interest", undefined, ok, from("198.51.100.200"))).status).toBe(429);
     expect(w.raw.prepare("SELECT COUNT(*) AS n FROM pilot_interest").get()).toEqual({ n: 20 });
     w.raw.exec("UPDATE pilot_interest SET at = '2026-01-01T00:00:00.000Z'");   // an hour later the form works again
-    expect((await w.call("POST", "/api/pilot-interest", undefined, ok)).status).toBe(201);
+    expect((await w.call("POST", "/api/pilot-interest", undefined, ok, from("203.0.113.7"))).status).toBe(201);
   });
   it("only the marketing routes may be indexed", async () => {
     const w = world();
