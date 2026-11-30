@@ -16,9 +16,11 @@ export function setNoSignal(on: boolean) { net.noSignal = on; try { on ? localSt
 
 export async function send(path: string, init: RequestInit = {}): Promise<Response> {
   if (net.noSignal) throw new ApiError(0, "offline", OFFLINE);
+  // Decided when the request leaves, not when the reply arrives: turning the switch off mid-flight does not rescue that reply.
+  const drop = net.dropReplies && !!init.method && init.method !== "GET";
   let res: Response;
   try { res = await fetch(path, { credentials: "same-origin", ...init }); } catch { throw new ApiError(0, "offline", OFFLINE); }
-  if (net.dropReplies && init.method && init.method !== "GET") throw new ApiError(0, "offline", OFFLINE);
+  if (drop) throw new ApiError(0, "offline", OFFLINE);
   return res;
 }
 

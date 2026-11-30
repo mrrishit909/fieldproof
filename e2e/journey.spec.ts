@@ -471,16 +471,22 @@ for (const where of ["app", "standalone"] as const) {
 test.describe("with requests intercepted", () => {
   test.use({ serviceWorkers: "block" });
 
-test("acceptance: a reconnect creates exactly one copy of each action", async ({ page }) => {
+test("acceptance: a reconnect creates exactly one copy of each action", async ({ page, browserName }) => {
+  // CPU_THROTTLE=6 slows the page six-fold (Chromium only) to shake out assertions that depend on timing.
+  if (process.env.CPU_THROTTLE && browserName === "chromium") await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.CPU_THROTTLE) });
   await startTech(page);
   // The request reaches the office, then the reply is lost on the way back.
-  let lost = 0;
+  // The banner reads "1 item waiting" from the moment of the tap, so it says nothing about the server. The test waits
+  // for the server's own reply to the intercepted request, then drops it.
+  let lost = 0, officeReplied = () => {};
+  const replied = new Promise<void>((r) => { officeReplied = r; });
   await page.route("**/api/sync", async (route) => {
-    if (lost++ === 0) { await route.fetch(); await route.abort("connectionreset"); } else await route.continue();
+    if (lost++ === 0) { const res = await route.fetch(); expect(res.status()).toBe(200); officeReplied(); await route.abort("connectionreset"); } else await route.continue();
   });
   await page.getByRole("button", { name: "Mark done" }).click();
-  await expect(banner(page)).toContainText("1 item waiting");
+  await replied;
   expect((await jobApi(page)).items[2]).toMatchObject({ state: "done", version: 2 });   // the office already has it
+  await expect(banner(page)).toContainText("1 item waiting");                           // and the phone does not know
   // The phone sends it again; a double tap on Sync now is also harmless.
   await page.getByRole("button", { name: "Sync now" }).dblclick();
   await synced(page);
@@ -492,6 +498,8 @@ test("acceptance: a reconnect creates exactly one copy of each action", async ({
   await page.getByRole("switch", { name: "Simulate lost replies (weak signal)" }).click();
   await page.getByLabel("Note", { exact: true }).fill("Only one of these may exist.");
   await page.getByRole("button", { name: "Save note" }).click();
+  // Wait on the server, not the banner: the office has the note, while the phone still counts it as waiting.
+  await expect.poll(async () => (await jobApi(page)).notes.length).toBe(2);
   await expect(banner(page)).toContainText("1 item waiting");
   await page.getByRole("switch", { name: "Simulate lost replies (weak signal)" }).click();
   await synced(page);
