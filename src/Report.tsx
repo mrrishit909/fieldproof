@@ -312,7 +312,10 @@ export function CustomerCopy({ token }: { token: string }) {
               </div>
             </section>
           </td></tr>}
-          <tr><td><SectionsView sections={c.sections} names={CUSTOMER_NAMES} level={2} /></td></tr>
+          <tr><td><div>
+            {c.generated.label && <p className="recorded lead">{c.generated.label}. This is a sample with fictional people and places; pictures marked "illustrative drawing" are not photographs.</p>}
+            <SectionsView sections={c.sections} names={CUSTOMER_NAMES} level={2} />
+          </div></td></tr>
           <tr><td>
             <section aria-labelledby="cck-h"><h2 id="cck-h">Checklist</h2><ChecklistSummary c={c.checklist} /></section>
           </td></tr>
@@ -325,7 +328,6 @@ export function CustomerCopy({ token }: { token: string }) {
           <tr><td>
             <footer className="cust-foot">
               <p>Codes such as <span className="ref">N-02</span> and <span className="ref">P-03</span> name the technician's note or photo each line rests on. A photograph cannot confirm hidden fixings, safety or fire rating; anything of that kind is listed under "What we could not confirm".</p>
-              {c.generated.label && <p className="recorded">{c.generated.label}. This is a sample with fictional people and places; pictures marked "illustrative drawing" are not photographs.</p>}
               <p>Location data is removed from every photo before it leaves the technician's phone. This link shows this one job only and stops working on {fmtStamp(d.expires_at)}.</p>
               <button type="button" className="btn noprint" onClick={() => print()}>Print or save as PDF</button>
             </footer>
