@@ -19,10 +19,10 @@ const DEMO_TTL_MS = 24 * 3600 * 1000;
 const MAX_DEMO_WORKSPACES = 400;   // refuse new demos beyond this until old ones expire
 const MAX_BODY = 16 * 1024;
 const UPLOAD_TOKEN_MS = 5 * 60 * 1000;
-const APP_ROUTES = /^\/(|work|report\/FP-\d{1,6}|r\/[A-Za-z0-9_-]{20,64})$/;
+const APP_ROUTES = /^\/(|pricing|work|report\/FP-\d{1,6}|r\/[A-Za-z0-9_-]{20,64})$/;
 const HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY" };
 
-type Status = 400 | 401 | 403 | 404 | 409 | 410 | 413 | 422 | 500 | 503;
+type Status = 400 | 401 | 403 | 404 | 409 | 410 | 413 | 422 | 429 | 500 | 503;
 const fail = (c: C, status: Status, code: string, message: string, extra: object = {}) => c.json({ error: { code, message, ...extra } }, status);
 const now = () => new Date().toISOString();
 const audit = (s: { db: Sql; ws: string; member: string }, action: string, subject: string, detail?: object) =>
@@ -65,6 +65,7 @@ app.use("/api/*", async (c, next) => {
   }
   await next();
   c.header("Cache-Control", "no-store");
+  c.header("X-Robots-Tag", "noindex");
   for (const [k, v] of Object.entries(HEADERS)) c.header(k, v);
 });
 
@@ -99,6 +100,21 @@ app.post("/api/demo/join", async (c) => {
   await startSession(c, sessionFor(w.id, "t0", Date.parse(w.expires_at)));
   await audit({ db, ws: w.id, member: "t0" }, "demo.join", w.id);
   return c.json({ workspace_id: w.id }, 201);
+});
+
+/* ---------- pilot interest: write-only, stored privately ---------- */
+
+// There is no route that reads this table. ponytail: one global hourly cap, no per-visitor limit;
+// put Turnstile or a per-IP limit in front if the form is ever abused.
+const PILOT_PER_HOUR = 20;
+app.post("/api/pilot-interest", async (c) => {
+  const b = await body(c, z.object({ email: z.string().trim().max(200).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/), organisation: z.string().trim().min(2).max(120), note: z.string().trim().max(1000).optional(), consent: z.literal(true) }));
+  if (!b.ok) return b.res;
+  const db = d1(c.env.DB);
+  const recent = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM pilot_interest WHERE at > ?", new Date(Date.now() - 3600_000).toISOString());
+  if ((recent?.n ?? 0) >= PILOT_PER_HOUR) return fail(c, 429, "too_many", "Too many requests in the last hour. Please try again later.");
+  await db.run("INSERT INTO pilot_interest (at, email, organisation, note, consent) VALUES (?,?,?,?,1)", now(), b.data.email, b.data.organisation, b.data.note || null);
+  return c.json({ received: true }, 201);
 });
 
 /* ---------- customer link: public, token only ---------- */
@@ -147,7 +163,7 @@ app.post("/api/public/report/:token/ack", async (c) => {
 
 /* ---------- session gate ---------- */
 
-const OPEN = /^\/api\/(demo\/(start|join)|public\/)/;
+const OPEN = /^\/api\/(demo\/(start|join)|public\/|pilot-interest$)/;
 app.use("/api/*", async (c, next) => {
   if (OPEN.test(c.req.path)) return next();
   const s = await readSession(c.env.SESSION_SECRET!, getCookie(c, COOKIE));
@@ -370,10 +386,26 @@ app.post("/api/work-orders/:id/revisions/:rev/approve", async (c) => {
   if (revs[0]!.rev !== rev) return fail(c, 409, "version_conflict", `Revision ${revs[0]!.rev} replaced this one. Review that instead.`, { current_rev: revs[0]!.rev });
   const conflicts = v.items.filter((i) => i.conflict).map((i) => i.n);
   if (conflicts.length) return fail(c, 422, "unreconciled_conflict", `Checklist item ${conflicts.join(", ")} was changed on two devices. Choose which version stands before approving.`, { items: conflicts });
+  if (r.returned) return fail(c, 409, "returned", `Revision ${rev} was sent back. It needs an edit or a new draft before it can be approved.`);
   if (r.source_version !== v.data_version) return fail(c, 422, "stale", "The checklist changed after this draft was written. Draft the report again before approving.");
   const changed = await s.db.run("UPDATE revisions SET status = 'approved', approved_by = ?, approved_at = ? WHERE workspace_id = ? AND job_id = ? AND rev = ? AND status = 'draft'", s.member, now(), s.ws, id, rev);
   if (changed !== 1) return fail(c, 409, "already_decided", `Revision ${rev} is already ${r.status}.`);
   await audit(s, "revision.approve", `${id}#${rev}`);
+  return c.json({ revisions: await listRevisions(s.db, s.ws, id) });
+});
+
+// Send back: the supervisor declines this revision with a reason. The next edit or draft is a new revision.
+app.post("/api/work-orders/:id/revisions/:rev/return", async (c) => {
+  const s = c.var.s, id = c.req.param("id"), rev = Number(c.req.param("rev"));
+  if (s.role !== "supervisor") return denied(c, "a supervisor");
+  const b = await body(c, z.object({ note: z.string().trim().min(3).max(300) }));
+  if (!b.ok) return b.res;
+  const revs = await listRevisions(s.db, s.ws, id);
+  if (!revs.some((x) => x.rev === rev)) return fail(c, 404, "not_found", "No such report revision in this workspace.");
+  if (revs[0]!.rev !== rev) return fail(c, 409, "version_conflict", `Revision ${revs[0]!.rev} replaced this one. Review that instead.`, { current_rev: revs[0]!.rev });
+  const changed = await s.db.run("UPDATE revisions SET returned_by = ?, returned_at = ?, return_note = ? WHERE workspace_id = ? AND job_id = ? AND rev = ? AND status = 'draft' AND returned_at IS NULL", s.member, now(), b.data.note, s.ws, id, rev);
+  if (changed !== 1) return fail(c, 409, "already_decided", `Revision ${rev} is already approved or sent back.`);
+  await audit(s, "revision.return", `${id}#${rev}`, { note: b.data.note });
   return c.json({ revisions: await listRevisions(s.db, s.ws, id) });
 });
 
@@ -408,6 +440,8 @@ app.get("*", async (c) => {
   // Start from the asset's own headers so the Content-Security-Policy in public/_headers also covers deep links.
   const headers = new Headers(shell.headers);
   for (const [k, v] of Object.entries({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", ...HEADERS })) headers.set(k, v);
+  // Only the marketing routes ("/" is served straight from assets, and /pricing) may be indexed.
+  if (new URL(c.req.url).pathname !== "/pricing") headers.set("X-Robots-Tag", "noindex");
   return new Response(shell.body, { status: known ? 200 : 404, headers });
 });
 
