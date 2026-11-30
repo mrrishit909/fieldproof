@@ -202,6 +202,7 @@ function Capture({ item, total, titleRef, add }: { item: ViewItem; total: number
 function PhotoActs({ label, busy, onPhoto, onSample }: { label: string; busy: boolean; onPhoto: (b: Blob) => unknown; onSample: () => unknown }) {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [camErr, setCamErr] = useState("");
+  const [live, setLive] = useState(false);   // the preview has a frame to capture
   const video = useRef<HTMLVideoElement>(null), file = useRef<HTMLInputElement>(null);
   useEffect(() => { if (video.current && stream) video.current.srcObject = stream; return () => stream?.getTracks().forEach((t) => t.stop()); }, [stream]);
   const openCamera = async () => {
@@ -218,9 +219,12 @@ function PhotoActs({ label, busy, onPhoto, onSample }: { label: string; busy: bo
   };
   if (stream) return (
     <>
-      <video ref={video} className="viewfinder" autoPlay playsInline muted aria-label="Camera preview" />
-      <button type="button" className="btn cap" disabled={busy} onClick={async () => { const b = await frameFromVideo(video.current!); setStream(null); onPhoto(b); }}>Capture this photo</button>
-      <button type="button" className="btn" onClick={() => setStream(null)}>Close camera</button>
+      <video ref={video} className="viewfinder" autoPlay playsInline muted aria-label="Camera preview" onLoadedData={() => setLive(true)} />
+      <button type="button" className="btn cap" disabled={busy || !live} onClick={async () => {
+        try { const b = await frameFromVideo(video.current!); setStream(null); setLive(false); onPhoto(b); }
+        catch (e) { setCamErr(e instanceof Error ? e.message : "The camera gave no picture."); setStream(null); setLive(false); }
+      }}>{live ? "Capture this photo" : "Starting the camera"}</button>
+      <button type="button" className="btn" onClick={() => { setStream(null); setLive(false); }}>Close camera</button>
     </>
   );
   return (
@@ -358,11 +362,12 @@ function ReportGate({ job, items, queue, session, go, offline }: { job: JobView;
       {!blocked && !running && job.report && <>
         <p>Revision {job.report.rev}: {job.report.status === "approved" ? "approved by the supervisor." : job.report.status === "superseded" ? "replaced by an edit, waiting for a new approval." : "draft, waiting for supervisor review."}
           {job.report.stale && " The checklist changed after it was written, so it must be drafted again."}</p>
+        {job.report.returned != null && job.report.status === "draft" && <p className="flag">Sent back by the supervisor: {job.report.returned} Open the report and edit it, or draft it again.</p>}
         {session.analysis_mode === "recorded" && <p className="recorded">{session.recorded_label}</p>}
         <Link className="btn blue" to={`/report/${job.id}`}>Open the report</Link>
       </>}
 
-      {!blocked && !running && (!job.report || job.report.stale || rj?.status === "failed" || rj?.status === "cancelled") && <>
+      {!blocked && !running && (!job.report || job.report.stale || (job.report.returned != null && job.report.status === "draft") || rj?.status === "failed" || rj?.status === "cancelled") && <>
         {!job.report && <p>{items.length} of {items.length} items finished and received by the office.{uploads > 0 && ` ${plural(uploads, "photo")} still uploading: the report waits for them.`}</p>}
         <fieldset className="pick">
           <legend>Photos to include</legend>

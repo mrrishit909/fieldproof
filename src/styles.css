@@ -251,6 +251,37 @@ dialog .acts{display:grid;gap:12px;margin-top:16px}
 .revs summary{cursor:pointer;font-weight:700;color:var(--blue);min-height:48px;display:flex;align-items:center}
 .revs details .find section{padding:8px 0}
 
+.rep-main h2 .count,.jump b{font:700 1rem/1 var(--cond);border:2px solid var(--ink);border-radius:4px;padding:1px 6px;margin-left:4px;background:var(--white);color:var(--ink)}
+.jump{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.jump button{min-height:48px;padding:6px 10px;font:700 1rem/1.2 var(--text);color:var(--ink);background:var(--white);border:2px solid var(--ink);border-radius:6px;cursor:pointer;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.sentback{background:var(--white);padding:10px 12px;border:2px solid var(--ink);border-left:10px solid var(--amber);font-size:1rem}
+.box .acts{display:grid;gap:10px}
+.desk-only{display:none!important}
+/* Phone and tablet: the review state and its decisions stay on screen while the list scrolls. */
+.actbar{position:sticky;bottom:0;z-index:6;background:var(--white);border-top:3px solid var(--ink);padding:8px 16px calc(8px + env(safe-area-inset-bottom));display:grid;gap:6px;box-shadow:0 -6px 0 rgba(11,37,69,.12)}
+.actbar .st{font-size:1rem;font-weight:700}
+.actbar .acts{display:flex;gap:8px;flex-wrap:wrap}
+.actbar .btn{flex:1 1 9rem;min-height:48px;padding:6px 12px;font-size:1rem}
+.actbar .why{flex-basis:100%;font-size:.9375rem}
+.actbar .acts:empty{display:none}
+
+/* ============ PRICING ============ */
+.pricing{max-width:1368px;margin:0 auto;padding:0 0 48px}
+.pr-head{background:var(--blue);color:var(--white);padding:16px;display:grid;gap:8px}
+.pr-head .what{font:600 1.5rem/1.1 var(--cond);text-transform:uppercase;letter-spacing:.03em;justify-self:start;background:var(--amber);color:var(--ink);padding:4px 8px;border-radius:4px}
+.pr-head h1{font:700 3rem/.95 var(--cond);letter-spacing:.01em;text-transform:uppercase}
+.pr-head p{max-width:38em}
+.pr-grid{display:grid;gap:16px;padding:16px}
+.pr-plan,.pr-form{background:var(--white);border:2px solid var(--ink);padding:16px}
+.pr-plan h2,.pr-form h2{font:700 1.375rem/1.2 var(--cond);text-transform:uppercase;letter-spacing:.05em;margin:16px 0 8px}
+.pr-plan h2:first-child,.pr-form h2:first-child{margin-top:0}
+.pr-plan li{padding:8px 0;border-top:1px solid var(--ink);font-size:1rem;max-width:38em}
+.pr-plan p{max-width:38em;margin-top:8px;font-size:1rem}
+.pr-form{border-top:10px solid var(--amber)}
+.pr-form form,.pr-form{display:grid;gap:12px;align-content:start}
+.pr-form label{margin-bottom:4px}
+.pr-form .btn{width:100%}
+
 /* ============ CUSTOMER COPY: a document. Outcome and acceptance first, evidence after, no job-number plate ============ */
 .cust{max-width:52rem;margin:24px auto 48px;padding:0 16px}
 .doc{width:100%;border-collapse:collapse;background:var(--white);border:2px solid var(--ink)}
@@ -371,8 +402,28 @@ dialog .acts{display:grid;gap:12px;margin-top:16px}
   .rep-head{margin:24px 24px 0;border:2px solid var(--ink)}
   .rep-grid{grid-template-columns:minmax(0,1fr) 24rem;gap:24px;padding:24px;align-items:start}
   .rep-side{position:sticky;top:16px}
+  .actbar{display:none}
+  .desk-only{display:grid!important}
+  .jump{grid-template-columns:repeat(4,1fr)}
+  .pr-head{margin:24px 24px 0;padding:20px 24px;border:2px solid var(--ink)}
+  .pr-head h1{font-size:5rem}
+  .pr-grid{grid-template-columns:minmax(0,1fr) 26rem;gap:24px;padding:24px;align-items:start}
   .cust-head h1{font-size:2.75rem}
   .doc tbody td>*{padding:28px 40px}
+}
+.tech-inline{display:none!important}
+/* Narrow desktop: the ledger sits beside the phone panel, so the technician moves under the site instead of taking a column. */
+@media (min-width:1024px) and (max-width:1279px){
+  .lower{grid-template-columns:minmax(0,1fr) 24rem}
+  .ledger th:nth-child(4),.ledger td:nth-child(4){display:none}
+  .tech-inline{display:block!important}
+  .ledger th,.ledger td{padding-left:8px;padding-right:8px}
+  .filters{grid-template-columns:1fr 11rem}
+}
+.tablewrap{overflow-x:auto}
+@media (max-width:479px){
+  .top nav a.wide{display:none}  /* the brand already links to the sample record */
+  .top nav a{padding:0 7px}
 }
 @media (max-width:379px){
   .banner .state{font-size:1.375rem}

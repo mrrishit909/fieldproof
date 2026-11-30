@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { ApiError, api, useApi, type SessionInfo } from "./api";
 import { Landing } from "./Landing";
+import { Pricing } from "./Pricing";
 import { Work } from "./Work";
 import { CustomerCopy, Report } from "./Report";
 import { clearDevice } from "./sync";
@@ -28,8 +29,8 @@ export const useApp = () => useContext(AppCtx);
 
 const cached = (): SessionInfo | null => { try { return JSON.parse(localStorage.getItem("fp.session") ?? "null") as SessionInfo | null; } catch { return null; } };
 const REPORT_PATH = "/report/FP-2262";
-const NAV = [["/", "Sample"], ["/work", "Workspace"], [REPORT_PATH, "Report"]] as const;
-const TITLES: Record<string, string> = { "/": "FieldProof: finish the job before you leave the site", "/work": "Today's jobs · FieldProof", [REPORT_PATH]: "Completion report FP-2262 · FieldProof" };
+const NAV = [["/", "Sample"], ["/work", "Workspace"], [REPORT_PATH, "Report"], ["/pricing", "Pricing"]] as const;
+const TITLES: Record<string, string> = { "/": "FieldProof: finish the job before you leave the site", "/work": "Today's jobs and dispatch · FieldProof", "/pricing": "Pricing (planned, not on sale) · FieldProof", [REPORT_PATH]: "Completion report FP-2262 · FieldProof" };
 
 function App() {
   const url = useUrl(), path = url.pathname;
@@ -75,7 +76,7 @@ function App() {
   const known = path in TITLES || isCustomer;
   const first = useRef(true);
   useEffect(() => {
-    document.title = TITLES[path] ?? (isCustomer ? "Completion report · FieldProof" : "Page not found · FieldProof");
+    document.title = TITLES[path] ?? (isCustomer ? "Your completion report · FieldProof" : "Page not found · FieldProof");
     if (first.current) { first.current = false; return; }
     scrollTo(0, 0);
     document.querySelector<HTMLElement>("main h1")?.focus();
@@ -89,13 +90,14 @@ function App() {
         <div className="in">
           {isCustomer ? <span className="brand">FIELD<i>PROOF</i></span> : <Link className="brand" to="/">FIELD<i>PROOF</i></Link>}
           {!isCustomer && <nav aria-label="Main">
-            {NAV.map(([to, label]) => <Link key={to} to={to} aria-current={path === to ? "page" : undefined}>{label}</Link>)}
+            {NAV.map(([to, label]) => <Link key={to} to={to} className={to === "/" ? "wide" : undefined} aria-current={path === to ? "page" : undefined}>{label}</Link>)}
           </nav>}
         </div>
       </header>
       <main id="main">
         {path === "/" ? <Landing />
           : path === "/work" ? <Work />
+          : path === "/pricing" ? <Pricing />
           : path === REPORT_PATH ? <Report id="FP-2262" />
           : isCustomer ? <CustomerCopy token={path.slice(3)} />
           : <NotFound />}

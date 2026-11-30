@@ -5,9 +5,9 @@ import { ApiError, api, fmtStamp, useApi, type Checked, type JobView, type Repor
 import { ActAs } from "./Device";
 import { Failure, Gate, Link, useApp } from "./main";
 
-const SECTION_NAMES: Record<Section, string> = { claimed: "Work the technician reports", observed: "What the photos show", uncertain: "Uncertain", missing: "Missing photos" };
+const SECTION_NAMES: Record<Section, string> = { claimed: "Claimed work", observed: "Observed evidence", uncertain: "Uncertain", missing: "Missing photos" };
 const SECTION_ORDER: Section[] = ["claimed", "observed", "uncertain", "missing"];
-const STATUS_WORD: Record<string, string> = { draft: "Draft, not approved", approved: "Approved", superseded: "Replaced by a later revision" };
+const STATUS_WORD: Record<string, string> = { draft: "Draft, not approved", returned: "Sent back", approved: "Approved", superseded: "Replaced by a later revision" };
 type Link_ = { id: string; created_at: string; expires_at: string; revoked_at: string | null };
 
 const Refs = ({ refs }: { refs: string[] }) => <>{refs.map((r) => <span className="ref" key={r}>{r}</span>)}</>;
@@ -53,6 +53,9 @@ function ReportInner({ id }: { id: string }) {
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState<{ path: string; expires_at: string } | null>(null);
+  const [backNote, setBackNote] = useState("");
+  const [backErr, setBackErr] = useState("");
+  const backDlg = useRef<HTMLDialogElement>(null);
   useEffect(() => { setDraft(latest ? structuredClone(latest.content.sections) : null); }, [latest?.rev]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (revs.error && !revs.data) return <Failure error={revs.error} retry={revs.reload} />;
@@ -89,6 +92,28 @@ function ReportInner({ id }: { id: string }) {
     : conflicts.length ? `Checklist item ${conflicts.join(", ")} was changed on two devices. Choose a version on the technician screen first.`
     : stale ? "The checklist changed after this draft was written. Draft the report again from the technician screen." : null;
   const c = latest.content;
+  const state = latest.status === "draft" && latest.returned ? "returned" : latest.status;
+  const canDecide = isSup && state === "draft";
+  const save = () => act(async () => { const r = await api<{ rev: number }>(`/api/work-orders/${id}/revisions`, "POST", { base_rev: latest.rev, sections: draft }); return `Saved as revision ${r.rev}. Revision ${latest.rev} is kept unchanged.`; });
+  const approve = () => act(async () => { await api(`/api/work-orders/${id}/revisions/${latest.rev}/approve`, "POST"); return `Revision ${latest.rev} approved.`; });
+  const sendBack = () => {
+    if (backNote.trim().length < 3) { setBackErr("Say what needs changing."); return; }
+    backDlg.current?.close();
+    void act(async () => { await api(`/api/work-orders/${id}/revisions/${latest.rev}/return`, "POST", { note: backNote.trim() }); setBackNote(""); return `Revision ${latest.rev} sent back to the technician.`; });
+  };
+  const jump = (sec: Section) => { const h = document.getElementById(`sec-${sec}`); h?.scrollIntoView({ block: "start" }); h?.focus(); };
+  // The same decisions, offered twice: in the side column on a desktop and in a bar fixed to the bottom of a phone.
+  const decide = (where: "side" | "bar") => (
+    <>
+      {canEdit && dirty && <button type="button" className="btn" disabled={busy || offline} onClick={() => void save()}>Save edits as revision {latest.rev + 1}</button>}
+      {canDecide && <>
+        <button type="button" className="btn blue" disabled={busy || offline || !!approveWhy} aria-describedby={`ap-why-${where}`} onClick={() => void approve()}>Approve revision {latest.rev}</button>
+        <button type="button" className="btn" disabled={busy || offline || dirty} onClick={() => { setBackErr(""); backDlg.current?.showModal(); }}>Send back</button>
+        <p className="why" id={`ap-why-${where}`}>{approveWhy}</p>
+      </>}
+      {state !== "approved" && !isSup && session!.workspace.kind === "demo" && !dirty && <ActAs member="sup" label={where === "bar" ? "Act as supervisor to approve" : "Act as Odalys Brennan-Whitcombe (supervisor)"} />}
+    </>
+  );
 
   return (
     <section className="rep" aria-labelledby="rep-h1">
@@ -100,17 +125,21 @@ function ReportInner({ id }: { id: string }) {
           <dt>Technician</dt><dd>{c.job.technician}</dd>
           <dt>Revision</dt><dd>{latest.rev}, {latest.source === "model" ? "drafted by the report step" : `edited by ${latest.created_by}`}, {fmtStamp(latest.created_at)}</dd>
         </dl>
-        <span className={`chip rev ${latest.status === "approved" ? "s-synced" : ""}`}>Revision {latest.rev}: {STATUS_WORD[latest.status]}{latest.approved_by ? ` by ${latest.approved_by}` : ""}</span>
+        <span className={`chip rev ${state === "approved" ? "s-synced" : ""}`}>Revision {latest.rev}: {STATUS_WORD[state]}{latest.approved_by ? ` by ${latest.approved_by}` : latest.returned ? ` by ${latest.returned.by}` : ""}</span>
       </header>
 
       <div className="rep-grid">
         <div className="rep-main">
-          {c.generated.label && <p className="recorded" data-testid="recorded">{c.generated.label}. The draft text was written by hand in the model's output format and replayed through the same checks a live draft passes.</p>}
+          {c.generated.label && <p className="recorded" data-testid="recorded">{c.generated.label}. This draft was assembled by fixed templates from the checklist ticks, note and photo IDs on this job, and passed through the same checks as a live draft. No model read the notes or looked at the photos.</p>}
+          {latest.returned && state === "returned" && <p className="flag sentback" data-testid="sentback">Sent back by {latest.returned.by}, {fmtStamp(latest.returned.at)}: {latest.returned.note}</p>}
+          <nav className="jump" aria-label="Report sections">
+            {SECTION_ORDER.map((sec) => <button type="button" key={sec} onClick={() => jump(sec)}>{SECTION_NAMES[sec]} <b>{draft[sec].length}</b></button>)}
+          </nav>
           {offline && <p className="recorded">No signal. You are reading the last copy this page loaded; changes need a connection.</p>}
 
           {SECTION_ORDER.map((s) => (
             <section className="edit" key={s} aria-labelledby={`sec-${s}`}>
-              <h2 id={`sec-${s}`}>{SECTION_NAMES[s]}</h2>
+              <h2 id={`sec-${s}`} tabIndex={-1}>{SECTION_NAMES[s]} <span className="count">{draft[s].length}</span></h2>
               {draft[s].length === 0 && <p className="none">Nothing listed.</p>}
               <ul>
                 {draft[s].map((e, i) => (
@@ -152,20 +181,12 @@ function ReportInner({ id }: { id: string }) {
             <h2>Review</h2>
             <p role="status" className={msg?.bad ? "err" : "ok"}>{msg?.text}</p>
             {!canEdit && <p className="why">{session!.member.display_name} is a dispatcher and can read this report but not change it.</p>}
-            {canEdit && <>
-              <button type="button" className="btn" disabled={!dirty || busy || offline}
-                onClick={() => void act(async () => { const r = await api<{ rev: number }>(`/api/work-orders/${id}/revisions`, "POST", { base_rev: latest.rev, sections: draft }); return `Saved as revision ${r.rev}. Revision ${latest.rev} is kept unchanged.`; })}>
-                Save edits as revision {latest.rev + 1}</button>
-              {!dirty && <p className="small">Nothing edited yet. Any edit is saved as a new revision; earlier revisions never change.</p>}
-              {dirty && latest.status === "approved" && <p className="why">Saving will replace the approval{latest.acknowledgement && !latest.acknowledgement.voided_at ? " and void the customer's acceptance" : ""}: both belong to revision {latest.rev} only.</p>}
-              {dirty && <button type="button" className="btn sm" disabled={busy} onClick={() => setDraft(structuredClone(latest.content.sections))}>Discard edits</button>}
-            </>}
-            {latest.status === "draft" && (isSup
-              ? <><button type="button" className="btn blue" disabled={busy || offline || !!approveWhy} aria-describedby="ap-why"
-                  onClick={() => void act(async () => { await api(`/api/work-orders/${id}/revisions/${latest.rev}/approve`, "POST"); return `Revision ${latest.rev} approved.`; })}>Approve revision {latest.rev}</button>
-                <p className="why" id="ap-why">{approveWhy}</p></>
-              : <><p className="why">Only a supervisor can approve. You are {session!.member.display_name}, {role}.</p>
-                {session!.workspace.kind === "demo" && <ActAs member="sup" label="Act as Odalys Brennan-Whitcombe (supervisor)" />}</>)}
+            {canEdit && !dirty && <p className="small">Nothing edited yet. Any edit is saved as a new revision; earlier revisions never change.</p>}
+            {canEdit && dirty && latest.status === "approved" && <p className="why">Saving will replace the approval{latest.acknowledgement && !latest.acknowledgement.voided_at ? " and void the customer's acceptance" : ""}: both belong to revision {latest.rev} only.</p>}
+            <div className="acts desk-only">{decide("side")}</div>
+            {canEdit && dirty && <button type="button" className="btn sm" disabled={busy} onClick={() => setDraft(structuredClone(latest.content.sections))}>Discard edits</button>}
+            {state !== "approved" && !isSup && <p className="why">Only a supervisor can approve or send back. You are {session!.member.display_name}, {role}.</p>}
+            {state === "returned" && <p className="why">This revision was sent back. Edit it and save, or draft the report again from the technician screen.</p>}
           </div>
 
           {latest.status === "approved" && <div className="box">
@@ -198,6 +219,23 @@ function ReportInner({ id }: { id: string }) {
           </div>
         </aside>
       </div>
+
+      <div className="actbar" role="region" aria-label="Review state and actions" data-testid="actbar">
+        <p className="st"><span className={`chip ${state === "approved" ? "s-synced" : state === "draft" ? "s-device" : state === "returned" ? "s-open" : "s-todo"}`}>Rev {latest.rev}: {STATUS_WORD[state]}</span>
+          {dirty && <span> Unsaved edits.</span>}{conflicts.length > 0 && <span> Conflict on item {conflicts.join(", ")}.</span>}</p>
+        <div className="acts">{decide("bar")}</div>
+      </div>
+
+      <dialog ref={backDlg} aria-labelledby="sb-t">
+        <h2 id="sb-t">Send revision {latest.rev} back</h2>
+        <label htmlFor="sb-note">What needs changing before you can approve it</label>
+        <textarea id="sb-note" maxLength={300} value={backNote} onChange={(e) => setBackNote(e.target.value)} />
+        <p className="err" role="alert">{backErr}</p>
+        <div className="acts">
+          <button type="button" className="btn cap" onClick={sendBack}>Send back to the technician</button>
+          <button type="button" className="btn" onClick={() => backDlg.current?.close()}>Cancel</button>
+        </div>
+      </dialog>
     </section>
   );
 }
