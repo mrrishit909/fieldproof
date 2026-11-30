@@ -35,7 +35,8 @@ const TITLES: Record<string, string> = { "/": "FieldProof: finish the job before
 function App() {
   const url = useUrl(), path = url.pathname;
   const isCustomer = path.startsWith("/r/");
-  const s = useApi<SessionInfo>(isCustomer ? null : "/api/session");
+  // The marketing pages and the customer copy ask nothing about a session: a first visit makes no failed request.
+  const s = useApi<SessionInfo>(isCustomer || path === "/" || path === "/pricing" ? null : "/api/session");
   const [live, setLive] = useState("");
   const [busy, setBusy] = useState(false);
   const [topMsg, setTopMsg] = useState("");

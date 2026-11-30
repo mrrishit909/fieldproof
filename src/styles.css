@@ -78,6 +78,10 @@ label.ck input{width:28px;height:28px;flex:none;accent-color:var(--blue);margin:
 .top nav a{color:var(--white);font-weight:600;font-size:1rem;display:inline-flex;align-items:center;min-height:48px;padding:0 8px;text-decoration:none;border-bottom:4px solid transparent;white-space:nowrap}
 .top nav a[aria-current]{border-bottom-color:var(--amber)}
 .top a:focus-visible{outline-color:var(--white)}
+/* No margin collapsing through main, and the footer starts below the fold: a loading panel swapping for content moves nothing. */
+main{display:flow-root;min-height:100vh}
+.device{display:flow-root}
+.device:has(.in-device){min-height:calc(100vh - 140px)}
 .foot{background:var(--white);border-top:2px solid var(--ink);font-size:.9375rem}
 .foot .in{max-width:1368px;margin:0 auto;padding:16px;display:grid;gap:12px}
 .foot p{max-width:60em}
@@ -427,6 +431,8 @@ dialog .acts{display:grid;gap:12px;margin-top:16px}
 }
 .tablewrap{overflow-x:auto}
 @media (max-width:479px){
+  .sample{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start}
+  .sample select{width:100%}
   .top nav a.wide{display:none}  /* the brand already links to the sample record */
   .top nav a{padding:0 7px}
 }
@@ -436,6 +442,12 @@ dialog .acts{display:grid;gap:12px;margin-top:16px}
   .signal .who{margin-left:0}
   .top nav a{padding:0 6px;font-size:.9375rem}
   .brand{font-size:1.25rem}
+}
+/* 320 px (WCAG reflow): the bar still holds the brand and three links on one line. */
+@media (max-width:359px){
+  .top .in{padding:0 8px;gap:2px}
+  .brand{font-size:1.125rem;letter-spacing:.05em}
+  .top nav a{padding:0 4px;font-size:.875rem}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}
