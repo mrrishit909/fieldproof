@@ -172,7 +172,7 @@ function ReportInner({ id }: { id: string }) {
           <section aria-labelledby="src-h" className="sources">
             <h2 id="src-h">Sources this revision may cite</h2>
             <ul className="notes">{c.notes.map((n) => <li key={n.id}><span className="ref">{n.id}</span> <span className="quote">{n.text}</span></li>)}</ul>
-            <ul className="notes">{c.checklist.items.map((i) => <li key={i.n}><span className="ref">C-{String(i.n).padStart(2, "0")}</span> {i.label}{i.type === "photo" && " (photo required)"}{i.safety && <b> Safety-relevant: a claim needs a photo, not a note alone.</b>}</li>)}</ul>
+            <ul className="notes items">{c.checklist.items.map((i) => <li key={i.n}><span className="ref">C-{String(i.n).padStart(2, "0")}</span> {i.label}{i.type === "photo" && " (photo required)"}{i.safety && <b> Safety-relevant: a claim needs a photo, not a note alone.</b>}</li>)}</ul>
             <ul className="shots">{c.photos.map((p) => <li key={p.id}><img src={`/api/photos/${p.id}/blob`} alt={`${p.id}: ${p.label}`} /><span><span className="ref">{p.id}</span> {p.label}</span></li>)}</ul>
           </section>
         </div>

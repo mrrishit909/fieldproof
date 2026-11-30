@@ -204,7 +204,7 @@ test("conflict: two devices editing the same checklist item must reconcile befor
   await gate(page).getByRole("link", { name: "Open the report" }).click();
   await page.getByRole("button", { name: "Approve revision 2" }).click();
   await expect(page.locator(".rep-side [role=status]")).toHaveText("Revision 2 approved.");
-  await expect(page.locator(".sources .notes")).toContainText("Latch sticks slightly");
+  await expect(page.locator(".sources .notes").first()).toContainText("Latch sticks slightly");
   await ctxB.close();
 });
 

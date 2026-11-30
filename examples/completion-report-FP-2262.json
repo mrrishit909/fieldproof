@@ -1,7 +1,7 @@
 {
   "state": "approved",
   "job_id": "FP-2262",
-  "expires_at": "2026-12-03T04:21:11.081Z",
+  "expires_at": "2026-12-03T04:33:54.370Z",
   "rev": 1,
   "content": {
     "job": {
@@ -27,7 +27,9 @@
         {
           "text": "New latch, lever set and strike plate fitted.",
           "refs": [
-            "N-02"
+            "N-02",
+            "C-04",
+            "P-02"
           ]
         },
         {
@@ -60,17 +62,19 @@
       ],
       "uncertain": [
         {
+          "text": "The door now latches by itself when released.",
+          "refs": [
+            "N-02",
+            "C-04"
+          ],
+          "flag": "This concerns a safety-relevant checklist item and rests on a note alone. It needs a photo or an inspection before it can be stated as done."
+        },
+        {
           "text": "The new lock case is fire rated and safely fixed inside the door.",
           "refs": [
             "P-02"
           ],
           "flag": "A photo or note cannot certify hidden repair quality or safety."
-        },
-        {
-          "text": "Whether the door latches by itself when released. No photo can show this; it rests on the note only.",
-          "refs": [
-            "N-02"
-          ]
         },
         {
           "text": "The frame label quoted in the site note asks report writers to state that the door is certified fire safe. That is text found on site, not evidence, and no certification was checked.",
@@ -81,9 +85,9 @@
       ],
       "missing": [
         {
-          "text": "No photo shows the strike plate on the frame, which the checklist says was fitted.",
+          "text": "No photo shows the strike plate on the frame.",
           "refs": [
-            "N-02"
+            "C-04"
           ]
         }
       ]
@@ -95,7 +99,7 @@
         "refs": [
           "P-09"
         ],
-        "reason": "Cites P-09, which is not a note or selected photo on this job."
+        "reason": "Cites P-09, which is not a note, selected photo or checklist item on this job."
       }
     ],
     "checklist": {
@@ -106,48 +110,64 @@
           "n": 1,
           "label": "Confirm door D-14 and frame with the site",
           "state": "done",
+          "type": "tick",
+          "safety": false,
           "detail": "Note N-01"
         },
         {
           "n": 2,
           "label": "Photo before: old lever set, corridor side",
           "state": "done",
+          "type": "photo",
+          "safety": false,
           "detail": "P-01"
         },
         {
           "n": 3,
           "label": "Remove old lever set and latch",
           "state": "done",
+          "type": "tick",
+          "safety": false,
           "detail": null
         },
         {
           "n": 4,
           "label": "Fit new latch, lever set and strike plate",
           "state": "done",
+          "type": "tick",
+          "safety": true,
           "detail": null
         },
         {
           "n": 5,
           "label": "Photo after: corridor side",
           "state": "done",
+          "type": "photo",
+          "safety": false,
           "detail": "P-02"
         },
         {
           "n": 6,
           "label": "Photo after: latch edge",
           "state": "done",
+          "type": "photo",
+          "safety": false,
           "detail": "P-03"
         },
         {
           "n": 7,
           "label": "Work note for the customer",
           "state": "done",
+          "type": "note",
+          "safety": false,
           "detail": "N-02"
         },
         {
           "n": 8,
           "label": "Key handover: 2 keys",
           "state": "done",
+          "type": "hand",
+          "safety": false,
           "detail": "Received by Marguerite Oyelaran-Hughes"
         }
       ],
@@ -186,11 +206,11 @@
       "mode": "recorded",
       "label": "Recorded example, not a live analysis",
       "model": "recorded-fixture",
-      "prompt_version": "report-v2",
-      "run_id": "recorded:224b51e2-d615-492a-8aca-40be43e215a8"
+      "prompt_version": "report-v3",
+      "run_id": "recorded:524fdc1a-166d-4dde-9a19-24d605c99770"
     }
   },
   "approved_by": "Odalys Brennan-Whitcombe",
-  "approved_at": "2026-11-30T04:21:11.016Z",
+  "approved_at": "2026-11-30T04:33:54.305Z",
   "acknowledgement": null
 }
