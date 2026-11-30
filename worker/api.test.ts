@@ -236,7 +236,7 @@ describe("report", () => {
     await w.upload(s.cookie, "P-03");                    // the last upload starts the job
     const done = (await w.call("GET", "/api/jobs/report-key-1", s.cookie)).json.job;
     expect(done.status).toBe("reviewable");
-    expect(JSON.parse(done.result)).toMatchObject({ rev: 1, rejected: 1, moved_to_uncertain: 1, model: "recorded-fixture", prompt_version: "report-v2" });
+    expect(JSON.parse(done.result)).toMatchObject({ rev: 1, rejected: 1, moved_to_uncertain: 2, model: "recorded-fixture", prompt_version: "report-v3" });
     // The same key again returns the same job and writes no second revision.
     expect((await w.draft(s.cookie)).json).toMatchObject({ reused: true, job: { status: "reviewable" } });
     expect(await w.revs(s.cookie)).toHaveLength(1);
@@ -248,7 +248,11 @@ describe("report", () => {
     const [r] = await w.revs(s.cookie);
     expect(r).toMatchObject({ rev: 1, source: "model", status: "draft", content: { generated: { mode: "recorded", label: "Recorded example, not a live analysis" } } });
     const c = r.content;
-    for (const e of Object.values(c.sections).flat() as any[]) expect(e.refs.every((x: string) => [...c.notes, ...c.photos].some((k: any) => k.id === x))).toBe(true);
+    const citable = [...c.notes.map((k: any) => k.id), ...c.photos.map((k: any) => k.id), ...c.checklist.items.map((k: any) => `C-0${k.n}`)];
+    for (const e of Object.values(c.sections).flat() as any[]) expect(e.refs.every((x: string) => citable.includes(x))).toBe(true);
+    expect(c.checklist.items[3]).toMatchObject({ n: 4, type: "tick", safety: true });
+    expect(c.checklist.items[4]).toMatchObject({ n: 5, type: "photo", safety: false });
+    expect(c.sections.missing).toEqual([{ text: "No photo shows the strike plate on the frame.", refs: ["C-04"] }]);
     expect(c.rejected).toMatchObject([{ refs: ["P-09"] }]);
     expect(c.sections.observed.some((e: any) => /fire rated/.test(e.text))).toBe(false);
     expect(c.sections.uncertain.some((e: any) => /fire rated/.test(e.text) && e.flag)).toBe(true);
@@ -305,7 +309,11 @@ describe("revisions, approval and acknowledgement", () => {
     const bad = (extra: object) => w.call("POST", `/api/work-orders/${JOB}/revisions`, s.cookie, { base_rev: 2, sections: { ...sections, ...extra } });
     expect((await bad({ observed: [{ text: "Hinges fine.", refs: ["P-44"] }] })).json.error.code).toBe("unknown_reference");
     expect((await bad({ observed: [{ text: "The door is now fire safe.", refs: ["P-02"] }] })).json.error.code).toBe("cannot_certify");
-    expect(await w.revs(s.cookie)).toHaveLength(2);
+    // People may cite a checklist item too, but only one on this job, and the safety-item rule applies to them as well.
+    expect((await bad({ missing: [{ text: "No photo of the hinges.", refs: ["C-12"] }] })).json.error.code).toBe("unknown_reference");
+    expect((await bad({ claimed: [...sections.claimed, { text: "Latch will hold under load.", refs: ["N-02", "C-04"] }] })).json.error.code).toBe("cannot_certify");
+    expect((await w.call("POST", `/api/work-orders/${JOB}/revisions`, s.cookie, { base_rev: 2, sections: { ...sections, missing: [{ text: "No photo of the old latch.", refs: ["C-03"] }] } })).status).toBe(201);
+    expect(await w.revs(s.cookie)).toHaveLength(3);
   });
 
   it("the customer acknowledges one exact revision; an edit after sign-off voids it and supersedes the approval", async () => {

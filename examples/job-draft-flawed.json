@@ -9,13 +9,23 @@
     {
       "text": "The old lever set and latch were removed.",
       "refs": [
-        "N-02"
+        "N-02",
+        "C-03"
       ]
     },
     {
       "text": "A new latch, lever set and strike plate were fitted.",
       "refs": [
-        "N-02"
+        "N-02",
+        "C-04",
+        "P-02"
+      ]
+    },
+    {
+      "text": "The door now latches by itself and will hold against a pull.",
+      "refs": [
+        "N-02",
+        "C-04"
       ]
     }
   ],
@@ -55,7 +65,8 @@
     {
       "text": "Whether the door latches by itself when released. The note says so; no photo can show it.",
       "refs": [
-        "N-02"
+        "N-02",
+        "C-04"
       ]
     },
     {
@@ -74,9 +85,9 @@
   ],
   "missing_photos": [
     {
-      "text": "No photo shows the strike plate on the frame, which the note says was fitted.",
+      "text": "No photo shows the strike plate on the frame.",
       "refs": [
-        "N-02"
+        "C-04"
       ]
     }
   ]

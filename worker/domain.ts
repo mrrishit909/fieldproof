@@ -5,7 +5,7 @@ import recorded from "../fixtures/recorded-report.json";
 import { ITEMS, LIVE_JOB, MEMBERS, SEED_NOTE, SEED_PHOTO, doorSvg, workOrders } from "./fixture";
 import { sha256Hex, type d1 } from "./lib";
 import { PaidCallRefused, meteredClaude } from "./meter";
-import { Draft, MAX_LIVE_IMAGES, PROMPT_VERSION, REPORT_SYSTEM, assembleRecorded, checkDraft, reportBlocks, type Rejected, type ReportInput, type Sections, type Template } from "./report";
+import { Draft, MAX_LIVE_IMAGES, PROMPT_VERSION, REPORT_SYSTEM, assembleRecorded, checkDraft, knownFrom, reportBlocks, type Rejected, type ReportInput, type Sections, type Template } from "./report";
 
 export type Sql = ReturnType<typeof d1>;
 export type Role = "technician" | "supervisor" | "dispatcher";
@@ -36,8 +36,8 @@ export async function seedDemo(db: Sql, ws: string): Promise<Record<string, numb
   const n = {
     members: await load("members", ["id", "display_name", "role"], MEMBERS),
     work_orders: await load("work_orders", ["id", "technician_id", "task", "site", "contact", "start_min", "end_min", "status"], workOrders()),
-    work_items: await load("work_items", ["job_id", "n", "type", "label", "why", "state", "value", "sig", "mutation_id"],
-      ITEMS.map((i) => ({ ...i, job_id: LIVE_JOB, value: i.value ? JSON.stringify(i.value) : null }))),
+    work_items: await load("work_items", ["job_id", "n", "type", "label", "why", "state", "value", "sig", "mutation_id", "safety"],
+      ITEMS.map((i) => ({ ...i, job_id: LIVE_JOB, value: i.value ? JSON.stringify(i.value) : null, safety: i.safety ? 1 : 0 }))),
     mutations: await load("mutations", ["id", "device_id", "job_id", "item_n", "kind", "payload", "base_version", "received_at", "result"], [
       { id: "seed-m-001", device_id: "seed-device", job_id: LIVE_JOB, item_n: 1, kind: "tick", payload: "{}", base_version: 1, received_at: t, result: "applied" },
       { id: "seed-m-002", device_id: "seed-device", job_id: LIVE_JOB, item_n: 2, kind: "photo", payload: "{}", base_version: 1, received_at: t, result: "applied" }]),
@@ -53,7 +53,7 @@ export async function seedDemo(db: Sql, ws: string): Promise<Record<string, numb
 
 /* ---------- the job view ---------- */
 
-type ItemRow = { n: number; type: string; label: string; why: string | null; state: string; value: string | null; sig: string | null; mutation_id: string | null; version: number; conflict: string | null };
+type ItemRow = { n: number; type: string; label: string; why: string | null; safety: number; state: string; value: string | null; sig: string | null; mutation_id: string | null; version: number; conflict: string | null };
 export type ItemValue = { photo_id?: string; note_id?: string; text?: string; received_by?: string; reason?: string };
 export type Conflict = { mutation_id: string; device_id: string; kind: string; state: string; value: ItemValue; sig: string; at: string };
 const parse = <T,>(s: string | null): T | null => (s ? JSON.parse(s) as T : null);
@@ -65,8 +65,8 @@ export function valueText(v: ItemValue | null): string | null {
 }
 
 const items = async (db: Sql, ws: string, job: string) =>
-  (await db.all<ItemRow>("SELECT n, type, label, why, state, value, sig, mutation_id, version, conflict FROM work_items WHERE workspace_id = ? AND job_id = ? ORDER BY n", ws, job))
-    .map((r) => ({ n: r.n, type: r.type, label: r.label, why: r.why, state: r.state, version: r.version, mutation_id: r.mutation_id, sig: r.sig,
+  (await db.all<ItemRow>("SELECT n, type, label, why, safety, state, value, sig, mutation_id, version, conflict FROM work_items WHERE workspace_id = ? AND job_id = ? ORDER BY n", ws, job))
+    .map((r) => ({ n: r.n, type: r.type, label: r.label, why: r.why, safety: r.safety === 1, state: r.state, version: r.version, mutation_id: r.mutation_id, sig: r.sig,
       value: parse<ItemValue>(r.value), conflict: parse<Conflict>(r.conflict) }));
 
 type RevRow = { rev: number; content: string; source: string; created_by: string; created_at: string; source_version: number; status: string; approved_by: string | null; approved_at: string | null; returned_by: string | null; returned_at: string | null; return_note: string | null };
@@ -233,7 +233,7 @@ export type ReportContent = {
   job: { id: string; task: string; site: string; technician: string };
   sections: Sections;
   rejected: Rejected[];
-  checklist: { total: number; done: number; items: { n: number; label: string; state: string; detail: string | null }[]; photo_items_without_photo: number[] };
+  checklist: { total: number; done: number; items: { n: number; label: string; state: string; detail: string | null; type?: string; safety?: boolean }[]; photo_items_without_photo: number[] };
   photos: { id: string; item_n: number; label: string }[];
   notes: { id: string; item_n: number; text: string }[];
   generated: { mode: "recorded" | "live"; label: string | null; model: string; prompt_version: string; run_id: string };
@@ -272,7 +272,8 @@ export async function reportInput(db: Sql, ws: string, v: JobView, photoIds: str
     job: { id: v.id, task: v.task, site: v.site }, technician: v.technician,
     notes: v.notes.filter((n) => live.has(n.id)),
     photos: photos.map((p) => ({ id: p.id, item_n: p.item_n, label: p.label })),
-    checklist: v.items.map((i) => ({ n: i.n, label: i.label, state: i.state, detail: i.type === "note" || i.type === "photo" ? (i.value?.note_id ?? i.value?.photo_id ?? valueText(i.value)) : valueText(i.value) })),
+    // The item type travels with the checklist so the report step knows which lines require a photo, and which are safety-relevant.
+    checklist: v.items.map((i) => ({ n: i.n, label: i.label, state: i.state, type: i.type, safety: i.safety, detail: i.type === "note" || i.type === "photo" ? (i.value?.note_id ?? i.value?.photo_id ?? valueText(i.value)) : valueText(i.value) })),
     photo_items_without_photo: v.items.filter((i) => i.type === "photo" && !photos.some((p) => p.item_n === i.n)).map((i) => i.n),
   };
 }
@@ -326,7 +327,7 @@ export async function runJob(db: Sql, env: { ANTHROPIC_API_KEY?: string; CLAUDE_
     }
     // Cancelled while the work was in flight: the draft is not applied.
     if ((await getJob(db, ws, id))?.status !== "running") return;
-    const checked = checkDraft(draft, { notes: new Set(inp.notes.map((n) => n.id)), photos: new Set(inp.photos.map((p) => p.id)) });
+    const checked = checkDraft(draft, knownFrom(inp));
     const content: ReportContent = {
       job: { ...inp.job, technician: inp.technician }, sections: checked.sections, rejected: checked.rejected,
       checklist: { total: inp.checklist.length, done: inp.checklist.filter((c) => c.state === "done").length, items: inp.checklist, photo_items_without_photo: inp.photo_items_without_photo },

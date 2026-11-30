@@ -5,7 +5,7 @@ No suite uses a network service, a deployed system or an API key. The Anthropic 
 | Command | What runs |
 |---|---|
 | `npm run typecheck` | `tsc --noEmit` over worker, frontend and tests |
-| `npm test` | Vitest, 66 tests in 6 files. The API tests drive the real Hono app with `node:sqlite` standing in for D1, built from the real migrations. |
+| `npm test` | Vitest, 81 tests in 6 files. The API tests drive the real Hono app with `node:sqlite` standing in for D1, built from the real migrations. |
 | `npm run e2e` | Playwright against the production build served by `wrangler dev` on port 8788 with a fresh local D1 (`.wrangler/state` is removed first). Projects: `chromium`, `webkit`, and `chromium-camera` (Chromium with a fake media stream). Also rewrites `evidence/`. |
 | `UPDATE_EXAMPLES=1 npm run e2e` | Same, and refreshes `examples/completion-report-FP-2262.*` |
 | `node scripts/scale.mjs` | Local scale timings (see `evidence/scale.md`) |
@@ -29,6 +29,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, build and the Chromi
 | e2e "accessibility: axe..." | No axe violations (WCAG 2.2 AA tags, plus 7:1 contrast and target size) on landing, start gate, phone, sign-out dialog, dispatch, crew report and customer copy. |
 | e2e "walkthrough (app | standalone)" | The walkthrough works by keyboard alone, makes no API request, and the standalone file makes no network request at all. |
 | e2e "reflow-320" and "zoom-200" | Nothing extends past the viewport at 320 px or at 200% zoom on the landing and the workspace. |
+| unit "evaluator findings in the report step" | Checklist item IDs are citable and nothing outside the job is; the item type and safety flag reach the prompt; a note containing closing tags and an instruction arrives escaped with exactly the system's tags; the prompt states a concrete rule; "will take 150kg" about a safety-relevant item with no photo is forced to uncertain. |
 | unit "report draft checks" | Unknown IDs rejected; safety and hidden-quality claims moved to uncertain; observed needs a photo, claimed needs a note; the recorded draft follows the visitor's ticks, IDs and words; an embedded instruction stays content. |
 | unit "live report call (mocked client, no network)" | The live request shape (notes and checklist as text, photos as base64 JPEG blocks, four at most), that the reservation is computed from a count of that same message, and that refusal, truncation, an unparsed reply and a lost reply are never a success. |
 | unit "ledger" | Concurrent reservations near the cap admit only what fits; a run ID never reserves twice; the kill switch and stale prices refuse. |

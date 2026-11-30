@@ -21,7 +21,8 @@ Stated plainly. Nothing below is hidden behind the sample.
 - **No real camera.** Capture was tested with Chromium's fake media stream. The file-picker route was tested with generated images.
 - No screen reader session, no real printer, no slow or lossy real network.
 - Lighthouse figures are lab measurements against a local server.
-- The word list that sends safety claims to "uncertain" is a heuristic. It over-catches and can miss new phrasing. It has not been evaluated on a held-out set.
+- The word list that sends safety claims to "uncertain" is a floor. It over-catches and misses phrasing such as "will take 150 kg". The structural rule beside it (claimed work about a safety-relevant checklist item with no photo cited is forced to "uncertain") does not depend on wording, but it depends on the entry citing that checklist item or a note attached to it: a writer that leaves the item ID out is caught only by the word list. The same phrase under observed evidence with a photo cited is also caught only by the word list. Neither has been evaluated on a held-out set.
+- Which checklist items are safety-relevant is a flag on the item. In the sample one item carries it; there is no screen to set it.
 
 ## Missing
 

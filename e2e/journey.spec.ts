@@ -59,10 +59,13 @@ test("demo journey: offline capture of two photos and a note, reconnect, one unr
   await expect(page.locator("#sec-claimed + ul textarea, section[aria-labelledby=sec-claimed] textarea")).toHaveCount(4);
   await expect(page.locator("section[aria-labelledby=sec-claimed] textarea").last()).toHaveValue(/As written by the technician: "Old lever set and latch removed\./);
   await expect(page.locator(".rejected")).toContainText("The strike plate is aligned on the frame.");
-  await expect(page.locator(".rejected")).toContainText("Cites P-09, which is not a note or selected photo on this job.");
+  await expect(page.locator(".rejected")).toContainText("Cites P-09, which is not a note, selected photo or checklist item on this job.");
   const uncertain = page.locator("section[aria-labelledby=sec-uncertain]");
   await expect(uncertain.locator("li").filter({ hasText: "A photo or note cannot certify hidden repair quality or safety." }).locator("textarea")).toHaveValue("The new lock case is fire rated and safely fixed inside the door.");
   await expect(page.locator("section[aria-labelledby=sec-observed]")).not.toContainText("fire rated");
+  // A claim about the safety-relevant checklist item that rests on a note alone is held as uncertain, whatever its wording.
+  await expect(uncertain.locator("li").filter({ hasText: "This concerns a safety-relevant checklist item and rests on a note alone." }).locator("textarea")).toHaveValue("The door now latches by itself when released.");
+  await expect(page.locator("section[aria-labelledby=sec-missing] .from")).toContainText("C-04");
 
   // The technician cannot approve. The supervisor reviews on a desktop.
   await expect(page.getByRole("button", { name: /Approve revision/ })).toHaveCount(0);

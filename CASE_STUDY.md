@@ -16,7 +16,7 @@ iOS Safari has no Background Sync, and a Safari tab's storage can be evicted aft
 
 What this does not solve: a technician who never reopens the app. That risk is stated in `docs/LIMITATIONS.md`, and a real-device pilot is what would show whether it forces a native wrapper.
 
-A second, smaller one: the report writer proposes and code disposes. A draft entry that cites a note or photo ID not on the job is rejected, and any statement about safety or hidden quality is moved to "uncertain" by a word list. The list is crude and over-catches; it was chosen because a missed safety claim on a customer-facing report is worse than an over-cautious one.
+A second, smaller one: the report writer proposes and code disposes. A draft entry that cites a note or photo ID not on the job is rejected, and any statement about safety or hidden quality is moved to "uncertain" by a word list. The list is crude: it over-catches and misses phrasing, so it is kept as a floor and backed by a rule that does not read words at all (claimed work about a safety-relevant checklist item with no photo cited is held as uncertain). Over-caution was chosen because a missed safety claim on a customer-facing report is worse.
 
 ## Measured results
 
@@ -24,7 +24,7 @@ All from this repository on a development Mac, 2026-11-29. Lab only.
 
 | Measure | Result | Source |
 |---|---|---|
-| Unit and API tests | 66 passing | `npm test` |
+| Unit and API tests | 81 passing | `npm test` |
 | End-to-end tests | 38 passing, 7 skipped by design (Chromium, WebKit, Chromium with a fake camera) | `npm run e2e` |
 | Named acceptance cases (one copy per action on reconnect; report waits for uploads; customer link exposes only the approved job) | pass in Chromium and WebKit | `docs/TESTING.md` |
 | Lighthouse, mobile, landing | performance 97, accessibility 100, LCP 2.3 s, CLS 0.004 | `evidence/lighthouse.md` |
