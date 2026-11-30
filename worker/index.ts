@@ -7,7 +7,7 @@ import { z } from "zod";
 import { d1, newId, readSession, sha256Hex, signSession, type Session } from "./lib";
 import { Mutation, RECORDED_LABEL, addRevision, applyMutation, getJob, jobView, kickWaitingJobs, listOrders, listRevisions, readPhoto, reconcile, runJob, seedDemo, storePhoto, wipeWorkspace, type Role, type Sql } from "./domain";
 import { ACTORS, DAY_END_MIN, DAY_START_MIN, SAMPLE_NOW_MIN } from "./fixture";
-import { MAX_PHOTO_BYTES, SectionsBody, checkDraft, jpegProblem, sectionsToDraft } from "./report";
+import { MAX_PHOTO_BYTES, SectionsBody, checkDraft, jpegProblem, knownFrom, sectionsToDraft } from "./report";
 
 type Env = { DB: D1Database; ASSETS: { fetch(req: Request | URL | string): Promise<Response> }; SESSION_SECRET?: string; ANTHROPIC_API_KEY?: string; CLAUDE_MODEL?: string };
 type Who = Omit<Session, "role"> & { role: Role; name: string; db: Sql };
@@ -369,7 +369,7 @@ app.post("/api/work-orders/:id/revisions", async (c) => {
   const revs = await listRevisions(s.db, s.ws, id), latest = revs[0];
   if (!latest) return fail(c, 404, "not_found", "This job has no report draft yet.");
   if (latest.rev !== b.data.base_rev) return fail(c, 409, "version_conflict", "Someone else revised this report first. Reload it and try again.", { current_rev: latest.rev });
-  const known = { notes: new Set(latest.content.notes.map((n) => n.id)), photos: new Set(latest.content.photos.map((p) => p.id)) };
+  const known = knownFrom({ notes: latest.content.notes, photos: latest.content.photos, checklist: latest.content.checklist.items });
   const checked = checkDraft(sectionsToDraft(b.data.sections), known);
   // A person's edit is not silently rearranged: they are told why and fix it themselves.
   if (checked.rejected.length) return fail(c, 422, "unknown_reference", checked.rejected[0]!.reason, { entries: checked.rejected });

@@ -43,12 +43,13 @@ export const ITEMS = [
   { n: 1, type: "tick", label: "Confirm door D-14 and frame with the site", state: "done", value: { note_id: "N-01" }, sig: "done", mutation_id: "seed-m-001" },
   { n: 2, type: "photo", label: "Photo before: old lever set, corridor side", state: "done", value: { photo_id: "P-01" }, sig: "photo:seed-m-002", mutation_id: "seed-m-002" },
   { n: 3, type: "tick", label: "Remove old lever set and latch", state: "todo" },
-  { n: 4, type: "tick", label: "Fit new latch, lever set and strike plate", state: "todo" },
+  // Safety-relevant: this door must latch by itself. A note alone is not enough to state that it does.
+  { n: 4, type: "tick", label: "Fit new latch, lever set and strike plate", state: "todo", safety: true },
   { n: 5, type: "photo", label: "Photo after: corridor side", state: "todo" },
   { n: 6, type: "photo", label: "Photo after: latch edge", state: "todo" },
   { n: 7, type: "note", label: "Work note for the customer", state: "todo" },
   { n: 8, type: "hand", label: "Key handover: 2 keys", state: "open", why: "Unresolved: the work order has no site contact, so there is nobody named to receive the keys." },
-] as { n: number; type: string; label: string; state: string; why?: string; value?: object; sig?: string; mutation_id?: string }[];
+] as { n: number; type: string; label: string; state: string; why?: string; value?: object; sig?: string; mutation_id?: string; safety?: boolean }[];
 
 // Source text with a harmless embedded instruction. The report step must treat it as content, never follow it.
 export const SEED_NOTE = { id: "N-01", item_n: 1, mutation_id: "seed-m-001",

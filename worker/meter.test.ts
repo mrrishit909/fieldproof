@@ -36,7 +36,7 @@ const input = {
   checklist: [{ n: 5, label: "Photo after: corridor side", state: "done", detail: "P-02" }],
 };
 const draft = { claimed_work: [{ text: "Fitted.", refs: ["N-02"] }], observed_evidence: [], uncertain: [], missing_photos: [] };
-const args = (runId: string) => ({ runId, purpose: "report", model: "claude-haiku-5-5", promptVersion: "report-v2", system: REPORT_SYSTEM,
+const args = (runId: string) => ({ runId, purpose: "report", model: "claude-haiku-5-5", promptVersion: "report-v3", system: REPORT_SYSTEM,
   user: reportBlocks(input, [{ id: "P-02", jpeg: jpeg([], 40) }, { id: "P-03", jpeg: jpeg([], 60) }]), schema: Draft, maxTokens: 4000 });
 
 beforeEach(() => { calls.countTokens.length = 0; calls.parse.length = 0; reply = { usage: { input_tokens: 5100, output_tokens: 300 }, stop_reason: "end_turn", parsed_output: draft, _request_id: "req_test" }; });
@@ -53,8 +53,8 @@ describe("live report call (mocked client, no network)", () => {
     expect(req.messages[0].role).toBe("user");
     const content = req.messages[0].content as any[];
     expect(content.map((b) => b.type)).toEqual(["text", "text", "image", "text", "image"]);
-    expect(content[0].text).toContain('<note id="N-02" checklist_item="7">');
-    expect(content[1].text).toBe('<photo id="P-02" checklist_item="5" image="follows">Photo after: corridor side</photo>');
+    expect(content[0].text).toContain('<note id="N-02" checklist_item="C-07">');
+    expect(content[1].text).toBe('<photo id="P-02" checklist_item="C-05" image="follows">Photo after: corridor side</photo>');
     expect(content[2]).toEqual({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: Buffer.from(jpeg([], 40)).toString("base64") } });
     expect(req.output_config.format).toMatchObject({ type: "json_schema" });
     // Token counting was given the identical system and messages, images included, and the worst case was reserved from it.

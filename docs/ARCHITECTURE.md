@@ -34,9 +34,11 @@ customer   -> GET /api/public/report/:token  ------>  the one approved revision 
 
 | The model may | Code decides |
 |---|---|
-| Propose entries under claimed work, observed evidence, uncertain, missing photos, each citing note or photo IDs | Whether a cited ID exists on the job and was selected (otherwise the entry is rejected and listed) |
+| Propose entries under claimed work, observed evidence, uncertain, missing photos, each citing note, photo or checklist item IDs | Whether a cited ID is a note, selected photo or checklist item on the job (otherwise the entry is rejected and listed) |
 | Describe what a photo it was shown plainly shows | That any statement about safety, compliance or hidden quality lands in "uncertain" |
+| | That claimed work about a safety-relevant checklist item with no photo cited lands in "uncertain", whatever its wording |
 | | That observed evidence cites a photo and claimed work cites a note |
+| | That no note, label or site name can open or close a prompt tag (every untrusted field is escaped) |
 | | Checklist state, sync dedupe, conflict detection, when a draft may start (uploads arrived), staleness |
 | | Revision immutability, who may approve, what a customer link exposes |
 

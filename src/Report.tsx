@@ -172,6 +172,7 @@ function ReportInner({ id }: { id: string }) {
           <section aria-labelledby="src-h" className="sources">
             <h2 id="src-h">Sources this revision may cite</h2>
             <ul className="notes">{c.notes.map((n) => <li key={n.id}><span className="ref">{n.id}</span> <span className="quote">{n.text}</span></li>)}</ul>
+            <ul className="notes">{c.checklist.items.map((i) => <li key={i.n}><span className="ref">C-{String(i.n).padStart(2, "0")}</span> {i.label}{i.type === "photo" && " (photo required)"}{i.safety && <b> Safety-relevant: a claim needs a photo, not a note alone.</b>}</li>)}</ul>
             <ul className="shots">{c.photos.map((p) => <li key={p.id}><img src={`/api/photos/${p.id}/blob`} alt={`${p.id}: ${p.label}`} /><span><span className="ref">{p.id}</span> {p.label}</span></li>)}</ul>
           </section>
         </div>
@@ -245,7 +246,7 @@ function AddEntry({ content, add, disabled }: { content: ReportContent; add: (s:
   const [section, setSection] = useState<Section>("uncertain");
   const [refs, setRefs] = useState<string[]>([]);
   const [err, setErr] = useState("");
-  const ids = [...content.notes.map((n) => n.id), ...content.photos.map((p) => p.id)];
+  const ids = [...content.notes.map((n) => n.id), ...content.photos.map((p) => p.id), ...content.checklist.items.map((c) => `C-${String(c.n).padStart(2, "0")}`)];
   return (
     <fieldset className="add">
       <legend>Add an entry</legend>
@@ -253,12 +254,12 @@ function AddEntry({ content, add, disabled }: { content: ReportContent; add: (s:
       <textarea id="add-text" rows={2} maxLength={400} value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} />
       <label htmlFor="add-sec">Section</label>
       <select id="add-sec" value={section} disabled={disabled} onChange={(e) => setSection(e.target.value as Section)}>{SECTION_ORDER.map((o) => <option key={o} value={o}>{SECTION_NAMES[o]}</option>)}</select>
-      <div className="refpick" role="group" aria-label="Which note or photo it rests on">
+      <div className="refpick" role="group" aria-label="Which note, photo or checklist item it rests on">
         {ids.map((r) => <label key={r} className="ck"><input type="checkbox" disabled={disabled} checked={refs.includes(r)} onChange={(e) => setRefs(e.target.checked ? [...refs, r] : refs.filter((x) => x !== r))} /><span>{r}</span></label>)}
       </div>
       <button type="button" className="btn sm" disabled={disabled} onClick={() => {
         if (!text.trim()) return setErr("Write the entry first.");
-        if (!refs.length) return setErr("Choose at least one note or photo the entry rests on.");
+        if (!refs.length) return setErr("Choose at least one note, photo or checklist item the entry rests on.");
         add(section, { text: text.trim(), refs }); setText(""); setRefs([]); setErr("");
       }}>Add entry</button>
       <p className="err" role="alert">{err}</p>
@@ -365,7 +366,7 @@ export function CustomerCopy({ token }: { token: string }) {
           </td></tr>}
           <tr><td>
             <footer className="cust-foot">
-              <p>Codes such as <span className="ref">N-02</span> and <span className="ref">P-03</span> name the technician's note or photo each line rests on. A photograph cannot confirm hidden fixings, safety or fire rating; anything of that kind is listed under "What we could not confirm".</p>
+              <p>Codes such as <span className="ref">N-02</span>, <span className="ref">P-03</span> and <span className="ref">C-04</span> name the technician's note, the photo or the checklist line each entry rests on. A photograph cannot confirm hidden fixings, safety or fire rating; anything of that kind is listed under "What we could not confirm".</p>
               <p>Location data is removed from every photo before it leaves the technician's phone. This link shows this one job only and stops working on {fmtStamp(d.expires_at)}.</p>
               <button type="button" className="btn noprint" onClick={() => print()}>Print or save as PDF</button>
             </footer>

@@ -40,49 +40,73 @@
   "checklist": [
     {
       "n": 1,
+      "id": "C-01",
       "label": "Confirm door D-14 and frame with the site",
+      "type": "tick",
+      "safety": false,
       "state": "done",
       "detail": "N-01"
     },
     {
       "n": 2,
+      "id": "C-02",
       "label": "Photo before: old lever set, corridor side",
+      "type": "photo",
+      "safety": false,
       "state": "done",
       "detail": "P-01"
     },
     {
       "n": 3,
+      "id": "C-03",
       "label": "Remove old lever set and latch",
+      "type": "tick",
+      "safety": false,
       "state": "done",
       "detail": null
     },
     {
       "n": 4,
+      "id": "C-04",
       "label": "Fit new latch, lever set and strike plate",
+      "type": "tick",
+      "safety": true,
       "state": "done",
       "detail": null
     },
     {
       "n": 5,
+      "id": "C-05",
       "label": "Photo after: corridor side",
+      "type": "photo",
+      "safety": false,
       "state": "done",
       "detail": "P-02"
     },
     {
       "n": 6,
+      "id": "C-06",
       "label": "Photo after: latch edge",
+      "type": "photo",
+      "safety": false,
       "state": "done",
       "detail": "P-03"
     },
     {
       "n": 7,
+      "id": "C-07",
       "label": "Work note for the customer",
+      "type": "note",
+      "safety": false,
       "state": "done",
       "detail": "N-02"
     },
     {
       "n": 8,
+      "id": "C-08",
       "label": "Key handover: 2 keys",
+      "type": "hand",
+      "safety": false,
       "state": "done",
       "detail": "Received by Marguerite Oyelaran-Hughes"
     }
