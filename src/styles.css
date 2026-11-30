@@ -267,6 +267,7 @@ dialog .acts{display:grid;gap:12px;margin-top:16px}
 .accept{background:var(--mist);border-left:10px solid var(--amber)}
 .accept form{display:grid;gap:10px;max-width:28rem;margin-top:8px}
 .accept label{margin:0}
+.recorded.lead{margin-bottom:16px}
 .cust .find section{padding:0 0 16px;border:0}
 .cust .find h2{font:700 1.375rem/1.2 var(--text);text-transform:none;letter-spacing:0}
 .cust .find li{font-size:1.0625rem;padding:8px 0;border-top:1px solid var(--ink)}
@@ -367,6 +368,7 @@ dialog .acts{display:grid;gap:12px;margin-top:16px}
   .device .colB{padding-bottom:16px}
   .mine{display:none}
 
+  .rep-head{margin:24px 24px 0;border:2px solid var(--ink)}
   .rep-grid{grid-template-columns:minmax(0,1fr) 24rem;gap:24px;padding:24px;align-items:start}
   .rep-side{position:sticky;top:16px}
   .cust-head h1{font-size:2.75rem}
@@ -396,7 +398,7 @@ dialog .acts{display:grid;gap:12px;margin-top:16px}
   .runhead{display:block;font:700 10pt/1.2 var(--cond);letter-spacing:.06em;text-transform:uppercase;border-bottom:2px solid #000;padding:0 0 4pt;margin-bottom:8pt}
   .printonly{display:block}
   .doc tbody td>*{padding:10pt 0;break-inside:avoid}
-  .doc tbody td>.find{break-inside:auto}
+  .doc tbody td>div{break-inside:auto}
   .cust h2,.cust-head h1{break-after:avoid}
   .pair{grid-template-columns:1fr 1fr}
   .pair figure,.find li{break-inside:avoid}
