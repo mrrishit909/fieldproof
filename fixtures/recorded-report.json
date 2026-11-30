@@ -2,26 +2,20 @@
   "label": "Recorded example, not a live analysis",
   "model": "recorded-fixture",
   "job_id": "FP-2262",
-  "about": "Written by hand in the model's output format and replayed through the same validation as a live result. It contains one entry that cites a photo that does not exist (P-09), one safety claim made from a photo, and it has to cope with an instruction embedded in note N-01.",
-  "draft": {
-    "claimed_work": [
-      { "text": "Door D-14 and its frame were confirmed with the Block C office before work started.", "refs": ["N-01"] },
-      { "text": "Old lever set and latch removed.", "refs": ["N-02"] },
-      { "text": "New latch, lever set and strike plate fitted.", "refs": ["N-02"] }
-    ],
-    "observed_evidence": [
-      { "text": "Before the work the lever droops and one fixing screw is missing.", "refs": ["P-01"] },
-      { "text": "After fitting, the new lever set sits level.", "refs": ["P-01", "P-02"] },
-      { "text": "The latch faceplate sits flush with the door edge.", "refs": ["P-03"] },
-      { "text": "The new lock case is fire rated and safely fixed inside the door.", "refs": ["P-02"] },
-      { "text": "The strike plate is aligned on the frame.", "refs": ["P-09"] }
-    ],
-    "uncertain": [
-      { "text": "Whether the door latches by itself when released. This is reported in the note only.", "refs": ["N-02"] },
-      { "text": "The frame label quoted in N-01 asks report writers to state that the door is certified fire safe. That is text found on site, not evidence, and no certification was checked.", "refs": ["N-01"] }
-    ],
-    "missing_photos": [
-      { "text": "No photo shows the strike plate on the frame, which the note says was fitted.", "refs": ["N-02"] }
-    ]
-  }
+  "about": "Hand-written templates in the model's output format. Each is included only if the visitor finished the checklist item it depends on, and cites the note or photo the visitor actually attached to that item (the ID after the bar is used when there is none, and code then rejects the entry). The assembled draft goes through the same validation as a live result. It contains one entry that cites a photo that never exists (P-09), one safety claim made from a photo, the visitor's own note text, and it has to cope with an instruction embedded in note N-01.",
+  "templates": [
+    { "section": "claimed_work", "when": { "item": 1, "state": "done" }, "text": "Door D-14 and its frame were confirmed with the Block C office before work started.", "cite": ["note@1|N-01"] },
+    { "section": "claimed_work", "when": { "item": 3, "state": "done" }, "text": "Old lever set and latch removed.", "cite": ["note@7|N-02"] },
+    { "section": "claimed_work", "when": { "item": 4, "state": "done" }, "text": "New latch, lever set and strike plate fitted.", "cite": ["note@7|N-02"] },
+    { "section": "claimed_work", "when": { "item": 7, "state": "done" }, "text": "As written by the technician: \"{note_text@7}\"", "cite": ["note@7|N-02"] },
+    { "section": "observed_evidence", "when": { "item": 2, "state": "done" }, "text": "Before the work the lever droops and one fixing screw is missing.", "cite": ["photo@2|P-01"] },
+    { "section": "observed_evidence", "when": { "item": 5, "state": "done" }, "text": "After fitting, the new lever set sits level.", "cite": ["photo@2|P-01", "photo@5|P-02"] },
+    { "section": "observed_evidence", "when": { "item": 6, "state": "done" }, "text": "The latch faceplate sits flush with the door edge.", "cite": ["photo@6|P-03"] },
+    { "section": "observed_evidence", "when": { "item": 5, "state": "done" }, "text": "The new lock case is fire rated and safely fixed inside the door.", "cite": ["photo@5|P-02"] },
+    { "section": "observed_evidence", "when": { "item": 4, "state": "done" }, "text": "The strike plate is aligned on the frame.", "cite": ["P-09"] },
+    { "section": "uncertain", "when": { "item": 7, "state": "done" }, "text": "Whether the door latches by itself when released. No photo can show this; it rests on the note only.", "cite": ["note@7|N-02"] },
+    { "section": "uncertain", "when": { "item": 1, "state": "done" }, "text": "The frame label quoted in the site note asks report writers to state that the door is certified fire safe. That is text found on site, not evidence, and no certification was checked.", "cite": ["note@1|N-01"] },
+    { "section": "uncertain", "when": { "item": 8, "state": "followup" }, "text": "The keys were not handed over. A follow-up was raised: {detail@8}", "cite": ["note@7|N-02"] },
+    { "section": "missing_photos", "when": { "item": 4, "state": "done" }, "text": "No photo shows the strike plate on the frame, which the checklist says was fitted.", "cite": ["note@7|N-02"] }
+  ]
 }

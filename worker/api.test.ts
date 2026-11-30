@@ -168,9 +168,13 @@ describe("device sync", () => {
     expect((await w.call("POST", `/api/work-orders/${JOB}/revisions/1/approve`, sup)).json.error.code).toBe("stale");
     await w.draft(s.cookie, "report-key-2");
     j = await w.job(s.cookie);
-    expect(j.report).toEqual({ rev: 2, status: "draft", stale: false });
+    expect(j.report).toEqual({ rev: 2, status: "draft", stale: false, returned: null });
     expect((await w.call("POST", `/api/work-orders/${JOB}/revisions/2/approve`, sup)).status).toBe(200);
     expect((await w.revs(sup))[0].content.notes.map((n: any) => n.id)).toEqual(["N-01", "N-03"]);
+    // The recorded draft follows what happened on this job: it quotes and cites the note that won, by its real ID.
+    const claimed = (await w.revs(sup))[0].content.sections.claimed;
+    expect(claimed.find((e: any) => e.text.includes("Latch sticks slightly, told the office."))!.refs).toEqual(["N-03"]);
+    expect(claimed.some((e: any) => e.refs.includes("N-02"))).toBe(false);
   });
 });
 
@@ -232,7 +236,7 @@ describe("report", () => {
     await w.upload(s.cookie, "P-03");                    // the last upload starts the job
     const done = (await w.call("GET", "/api/jobs/report-key-1", s.cookie)).json.job;
     expect(done.status).toBe("reviewable");
-    expect(JSON.parse(done.result)).toMatchObject({ rev: 1, rejected: 1, moved_to_uncertain: 1, model: "recorded-fixture", prompt_version: "report-v1" });
+    expect(JSON.parse(done.result)).toMatchObject({ rev: 1, rejected: 1, moved_to_uncertain: 1, model: "recorded-fixture", prompt_version: "report-v2" });
     // The same key again returns the same job and writes no second revision.
     expect((await w.draft(s.cookie)).json).toMatchObject({ reused: true, job: { status: "reviewable" } });
     expect(await w.revs(s.cookie)).toHaveLength(1);
@@ -293,8 +297,8 @@ describe("revisions, approval and acknowledgement", () => {
     expect(edit.status).toBe(201);
     const all = await w.revs(s.cookie);
     expect(all.map((r) => [r.rev, r.source, r.status])).toEqual([[2, "technician", "draft"], [1, "model", "draft"]]);
-    expect(all[1].content.sections.claimed).toHaveLength(3);
-    expect(all[0].content.sections.claimed).toHaveLength(4);
+    expect(all[1].content.sections.claimed).toHaveLength(4);
+    expect(all[0].content.sections.claimed).toHaveLength(5);
     expect(() => w.raw.prepare("UPDATE revisions SET content = '{}' WHERE workspace_id = ? AND rev = 1").run(s.ws)).toThrow(/immutable/);
     // The same gate applies to people: no invented references, no certifying from a photo, no editing a stale copy.
     expect((await w.call("POST", `/api/work-orders/${JOB}/revisions`, s.cookie, { base_rev: 1, sections })).status).toBe(409);
@@ -326,6 +330,56 @@ describe("revisions, approval and acknowledgement", () => {
     await w.call("POST", `/api/work-orders/${JOB}/revisions/2/approve`, a.sup);
     expect((await w.call("GET", `/api/public/report/${a.token}`)).json).toMatchObject({ state: "approved", rev: 2, acknowledgement: null });
     expect(w.events(a.ws)).toEqual(expect.arrayContaining(["revision.approve", "share.create", "report.acknowledge", "revision.create"]));
+  });
+});
+
+describe("send back", () => {
+  it("a supervisor sends a draft back with a reason; it cannot then be approved, and the next revision can", async () => {
+    const w = world(), s = await w.start();
+    await w.finish(s.cookie); await w.draft(s.cookie);
+    const sup = await w.as(s.cookie, "sup"), url = `/api/work-orders/${JOB}/revisions/1/return`;
+    expect((await w.call("POST", url, s.cookie, { note: "Please add the strike plate photo." })).status).toBe(403);
+    expect((await w.call("POST", url, sup, { note: "" })).status).toBe(400);
+    const back = await w.call("POST", url, sup, { note: "Please add the strike plate photo." });
+    expect(back.json.revisions[0]).toMatchObject({ status: "draft", returned: { by: "Odalys Brennan-Whitcombe", note: "Please add the strike plate photo." } });
+    expect((await w.job(s.cookie)).report).toMatchObject({ rev: 1, returned: "Please add the strike plate photo." });
+    expect((await w.call("POST", url, sup, { note: "Again." })).json.error.code).toBe("already_decided");
+    expect((await w.call("POST", `/api/work-orders/${JOB}/revisions/1/approve`, sup)).json.error.code).toBe("returned");
+    const [r1] = await w.revs(s.cookie);
+    await w.call("POST", `/api/work-orders/${JOB}/revisions`, s.cookie, { base_rev: 1, sections: { ...r1.content.sections, missing: [] } });
+    expect((await w.call("POST", `/api/work-orders/${JOB}/revisions/2/approve`, sup)).status).toBe(200);
+    expect((await w.revs(sup)).map((r) => [r.rev, r.status, !!r.returned])).toEqual([[2, "approved", false], [1, "draft", true]]);
+    expect(w.events(s.ws)).toContain("revision.return");
+  });
+});
+
+describe("pilot interest", () => {
+  const ok = { email: "owner@example.org", organisation: "Example Maintenance Ltd", note: "Two crews.", consent: true };
+  it("is stored privately with explicit consent, needs no session, and has no read route", async () => {
+    const w = world();
+    expect((await w.call("POST", "/api/pilot-interest", undefined, ok)).status).toBe(201);
+    expect(w.raw.prepare("SELECT email, organisation, note, consent FROM pilot_interest").all()).toEqual([{ email: "owner@example.org", organisation: "Example Maintenance Ltd", note: "Two crews.", consent: 1 }]);
+    for (const bad of [{ ...ok, consent: false }, { ...ok, consent: undefined }, { ...ok, email: "not-an-email" }, { ...ok, organisation: "" }, { ...ok, note: "x".repeat(1001) }])
+      expect((await w.call("POST", "/api/pilot-interest", undefined, bad)).status).toBe(400);
+    const s = await w.start();
+    for (const cookie of [undefined, s.cookie, await w.as(s.cookie, "sup")]) expect((await w.call("GET", "/api/pilot-interest", cookie)).status).toBe(404);
+    expect((await w.call("GET", "/pricing")).status).toBe(200);
+  });
+  it("is rate-capped", async () => {
+    const w = world();
+    for (let i = 0; i < 20; i++) expect((await w.call("POST", "/api/pilot-interest", undefined, { ...ok, email: `a${i}@example.org` })).status).toBe(201);
+    const over = await w.call("POST", "/api/pilot-interest", undefined, ok);
+    expect([over.status, over.json.error.code]).toEqual([429, "too_many"]);
+    expect(w.raw.prepare("SELECT COUNT(*) AS n FROM pilot_interest").get()).toEqual({ n: 20 });
+    w.raw.exec("UPDATE pilot_interest SET at = '2026-01-01T00:00:00.000Z'");   // an hour later the form works again
+    expect((await w.call("POST", "/api/pilot-interest", undefined, ok)).status).toBe(201);
+  });
+  it("only the marketing routes may be indexed", async () => {
+    const w = world();
+    expect((await w.call("GET", "/pricing")).res.headers.get("x-robots-tag")).toBeNull();
+    expect((await w.call("GET", "/work")).res.headers.get("x-robots-tag")).toBe("noindex");
+    expect((await w.call("GET", "/r/" + "a".repeat(43))).res.headers.get("x-robots-tag")).toBe("noindex");
+    expect((await w.call("GET", "/api/session")).res.headers.get("x-robots-tag")).toBe("noindex");
   });
 });
 

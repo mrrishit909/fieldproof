@@ -1,4 +1,4 @@
-// copied from bidpilot@c0e41b5 (ledger tests; the span tests stayed behind with spans.ts, a CSV cell check was added)
+// copied from bidpilot@2ff7bc9 (ledger tests; the span tests stayed behind with spans.ts, a CSV cell check was added)
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";

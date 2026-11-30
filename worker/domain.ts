@@ -5,7 +5,7 @@ import recorded from "../fixtures/recorded-report.json";
 import { ITEMS, LIVE_JOB, MEMBERS, SEED_NOTE, SEED_PHOTO, doorSvg, workOrders } from "./fixture";
 import { sha256Hex, type d1 } from "./lib";
 import { PaidCallRefused, meteredClaude } from "./meter";
-import { Draft, PROMPT_VERSION, REPORT_SYSTEM, checkDraft, reportUser, type Rejected, type ReportInput, type Sections } from "./report";
+import { Draft, MAX_LIVE_IMAGES, PROMPT_VERSION, REPORT_SYSTEM, assembleRecorded, checkDraft, reportBlocks, type Rejected, type ReportInput, type Sections, type Template } from "./report";
 
 export type Sql = ReturnType<typeof d1>;
 export type Role = "technician" | "supervisor" | "dispatcher";
@@ -69,7 +69,7 @@ const items = async (db: Sql, ws: string, job: string) =>
     .map((r) => ({ n: r.n, type: r.type, label: r.label, why: r.why, state: r.state, version: r.version, mutation_id: r.mutation_id, sig: r.sig,
       value: parse<ItemValue>(r.value), conflict: parse<Conflict>(r.conflict) }));
 
-type RevRow = { rev: number; content: string; source: string; created_by: string; created_at: string; source_version: number; status: string; approved_by: string | null; approved_at: string | null };
+type RevRow = { rev: number; content: string; source: string; created_by: string; created_at: string; source_version: number; status: string; approved_by: string | null; approved_at: string | null; returned_by: string | null; returned_at: string | null; return_note: string | null };
 
 export async function jobView(db: Sql, ws: string, id: string) {
   const o = await db.first<{ id: string; technician_id: string; task: string; site: string; contact: string | null; start_min: number; end_min: number; status: string; data_version: number; technician: string }>(
@@ -78,7 +78,7 @@ export async function jobView(db: Sql, ws: string, id: string) {
   if (!o) return null;
   const its = await items(db, ws, id);
   const office = await db.first<{ actions: number; repeats: number }>("SELECT COUNT(*) AS actions, COALESCE(SUM(repeats), 0) AS repeats FROM mutations WHERE workspace_id = ? AND job_id = ? AND result != 'rejected'", ws, id);
-  const latest = await db.first<{ rev: number; status: string; source_version: number }>("SELECT rev, status, source_version FROM revisions WHERE workspace_id = ? AND job_id = ? ORDER BY rev DESC LIMIT 1", ws, id);
+  const latest = await db.first<{ rev: number; status: string; source_version: number; return_note: string | null; returned_at: string | null }>("SELECT rev, status, source_version, return_note, returned_at FROM revisions WHERE workspace_id = ? AND job_id = ? ORDER BY rev DESC LIMIT 1", ws, id);
   const job = await db.first<Job>("SELECT id, kind, status, mode, input, error, result, created_at, updated_at FROM jobs WHERE workspace_id = ? AND json_extract(input, '$.job_id') = ? ORDER BY created_at DESC LIMIT 1", ws, id);
   return {
     ...o, status: its.length ? liveStatus(its, latest?.status) : o.status,
@@ -86,7 +86,7 @@ export async function jobView(db: Sql, ws: string, id: string) {
     notes: await db.all<{ id: string; item_n: number; text: string }>("SELECT id, item_n, text FROM notes WHERE workspace_id = ? AND job_id = ? ORDER BY id", ws, id),
     photos: await db.all<{ id: string; item_n: number; label: string; status: string; bytes: number | null; mime: string | null }>("SELECT id, item_n, label, status, bytes, mime FROM photos WHERE workspace_id = ? AND job_id = ? ORDER BY id", ws, id),
     office: { actions: office?.actions ?? 0, repeats: office?.repeats ?? 0 },
-    report: latest ? { rev: latest.rev, status: latest.status, stale: latest.source_version !== o.data_version } : null,
+    report: latest ? { rev: latest.rev, status: latest.status, stale: latest.source_version !== o.data_version, returned: latest.returned_at ? latest.return_note ?? "" : null } : null,
     report_job: job,
   };
 }
@@ -242,9 +242,10 @@ export type ReportContent = {
 export async function listRevisions(db: Sql, ws: string, job: string) {
   const names = new Map((await db.all<{ id: string; display_name: string }>("SELECT id, display_name FROM members WHERE workspace_id = ?", ws)).map((m) => [m.id, m.display_name]));
   const acks = await db.all<{ rev: number; name: string; at: string; voided_at: string | null }>("SELECT rev, name, at, voided_at FROM acknowledgements WHERE workspace_id = ? AND job_id = ?", ws, job);
-  const rows = await db.all<RevRow>("SELECT rev, content, source, created_by, created_at, source_version, status, approved_by, approved_at FROM revisions WHERE workspace_id = ? AND job_id = ? ORDER BY rev DESC LIMIT 50", ws, job);
+  const rows = await db.all<RevRow>("SELECT rev, content, source, created_by, created_at, source_version, status, approved_by, approved_at, returned_by, returned_at, return_note FROM revisions WHERE workspace_id = ? AND job_id = ? ORDER BY rev DESC LIMIT 50", ws, job);
   return rows.map((r) => ({ rev: r.rev, source: r.source, status: r.status, created_at: r.created_at, created_by: names.get(r.created_by) ?? r.created_by, source_version: r.source_version,
     approved_by: r.approved_by ? names.get(r.approved_by) ?? r.approved_by : null, approved_at: r.approved_at,
+    returned: r.returned_at ? { by: names.get(r.returned_by ?? "") ?? r.returned_by, at: r.returned_at, note: r.return_note ?? "" } : null,
     acknowledgement: acks.find((a) => a.rev === r.rev) ?? null, content: JSON.parse(r.content) as ReportContent }));
 }
 export type Revision = Awaited<ReturnType<typeof listRevisions>>[number];
@@ -303,13 +304,21 @@ export async function runJob(db: Sql, env: { ANTHROPIC_API_KEY?: string; CLAUDE_
     let draft: Draft, runId: string, model: string;
     if (queued.mode === "recorded") {
       if (recorded.job_id !== input.job_id) throw new JobFailure("no_recording");
-      draft = Draft.parse(recorded.draft); runId = `recorded:${id}`; model = recorded.model;
+      // Assembled from this visitor's ticks, note and photo IDs, then validated exactly like a live result.
+      draft = Draft.parse(assembleRecorded(recorded.templates as Template[], inp)); runId = `recorded:${id}`; model = recorded.model;
     } else {
       runId = `${ws}:${id}`; model = env.CLAUDE_MODEL ?? DEFAULT_MODEL;
+      // The selected photos themselves go to the model, so "observed" is observed. Seeded drawings are SVG and are not sent.
+      const images: { id: string; jpeg: Uint8Array }[] = [];
+      for (const p of inp.photos) {
+        if (images.length >= MAX_LIVE_IMAGES) break;
+        const stored = await readPhoto(db, ws, p.id);
+        if (stored?.mime === "image/jpeg") images.push({ id: p.id, jpeg: stored.bytes });
+      }
       let timer: ReturnType<typeof setTimeout> | undefined;
       // A timeout fails the job here. The ledger keeps the reservation until the call settles or a person reconciles it.
       const r = await Promise.race([
-        meteredClaude(env, db, { runId, purpose: "report", model, promptVersion: PROMPT_VERSION, system: REPORT_SYSTEM, user: reportUser(inp), schema: Draft, maxTokens: 4000 }),
+        meteredClaude(env, db, { runId, purpose: "report", model, promptVersion: PROMPT_VERSION, system: REPORT_SYSTEM, user: reportBlocks(inp, images), schema: Draft, maxTokens: 4000 }),
         new Promise<never>((_, no) => { timer = setTimeout(() => no(new JobFailure("timeout")), LIVE_TIMEOUT_MS); }),
       ]).finally(() => clearTimeout(timer));
       if (!r.ok) throw new JobFailure(r.reason);
