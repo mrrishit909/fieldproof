@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { GPS_MARK, JOB, banner, cap, capTitle, exifJpeg, fresh, gate, handover, note, office, samplePhotos, shellCached, startTech, synced, ticks, toCustomerLink } from "./helpers";
+import { GPS_MARK, JOB, actAsSupervisor, finishChecklist, banner, cap, capTitle, exifJpeg, fresh, gate, handover, note, office, samplePhotos, shellCached, startTech, synced, ticks, toCustomerLink } from "./helpers";
 
 const PHONE = { width: 390, height: 844 };
 const jobApi = async (page: Page) => (await (await page.request.get(`/api/work-orders/${JOB}`)).json()).job;
@@ -55,7 +55,8 @@ test("demo journey: offline capture of two photos and a note, reconnect, one unr
   await gate(page).getByRole("link", { name: "Open the report" }).click();
   await expect(page).toHaveURL(/\/report\/FP-2262$/);
   await expect(page.getByTestId("recorded")).toContainText("Recorded example, not a live analysis");
-  await expect(page.locator("#sec-claimed + ul textarea, section[aria-labelledby=sec-claimed] textarea")).toHaveCount(3);
+  await expect(page.locator("#sec-claimed + ul textarea, section[aria-labelledby=sec-claimed] textarea")).toHaveCount(4);
+  await expect(page.locator("section[aria-labelledby=sec-claimed] textarea").last()).toHaveValue(/As written by the technician: "Old lever set and latch removed\./);
   await expect(page.locator(".rejected")).toContainText("The strike plate is aligned on the frame.");
   await expect(page.locator(".rejected")).toContainText("Cites P-09, which is not a note or selected photo on this job.");
   const uncertain = page.locator("section[aria-labelledby=sec-uncertain]");
@@ -64,7 +65,7 @@ test("demo journey: offline capture of two photos and a note, reconnect, one unr
 
   // The technician cannot approve. The supervisor reviews on a desktop.
   await expect(page.getByRole("button", { name: /Approve revision/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "Act as Odalys Brennan-Whitcombe (supervisor)" }).click();
+  await actAsSupervisor(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   // A supervisor correction is a new revision; revision 1 stays as it was.
   await page.getByRole("button", { name: "Remove entry 1 of Missing photos" }).click();
@@ -182,9 +183,9 @@ test("conflict: two devices editing the same checklist item must reconcile befor
   // The office can draft, but the supervisor cannot approve while the conflict stands.
   await gate(page).getByRole("button", { name: "Draft completion report" }).click();
   await gate(page).getByRole("link", { name: "Open the report" }).click();
-  await page.getByRole("button", { name: "Act as Odalys Brennan-Whitcombe (supervisor)" }).click();
+  await actAsSupervisor(page);
   await expect(page.getByRole("button", { name: "Approve revision 1" })).toBeDisabled();
-  await expect(page.locator("#ap-why")).toContainText("Checklist item 7 was changed on two devices");
+  await expect(page.locator("#ap-why-side")).toContainText("Checklist item 7 was changed on two devices");
   const refused = await page.request.post(`/api/work-orders/${JOB}/revisions/1/approve`);
   expect([refused.status(), (await refused.json()).error.code]).toEqual([422, "unreconciled_conflict"]);
 
@@ -332,6 +333,79 @@ test("dispatcher schedule: a block selects its ledger row, rows are selectable, 
   expect((await page.request.post("/api/sync", { data: { device_id: "device-xxxx", mutations: [{ id: "disp-mut-1", job_id: JOB, item_n: 3, base_version: 1, kind: "tick" }] } })).status()).toBe(403);
   await page.goto("/nope");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("There is no page here");
+});
+
+test("crew report on a phone: review state and Approve / Send back stay on screen; sections jump with counts; a sent-back draft returns to the technician", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await startTech(page);
+  await finishChecklist(page);
+  await gate(page).getByRole("button", { name: "Draft completion report" }).click();
+  await gate(page).getByRole("link", { name: "Open the report" }).click();
+  const bar = page.getByTestId("actbar");
+  const inView = async () => { const b = (await bar.boundingBox())!; expect(b.y).toBeGreaterThan(PHONE.height / 2); expect(b.y + b.height).toBeLessThanOrEqual(PHONE.height + 1); };
+  await expect(bar).toContainText("Rev 1: Draft, not approved");
+  await inView();
+  await actAsSupervisor(page);
+  // Without scrolling: the state and both decisions.
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await inView();
+  await expect(bar.getByRole("button", { name: "Approve revision 1" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Send back" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Report sections" }).getByRole("button")).toHaveText(["Claimed work 4", "Observed evidence 3", "Uncertain 3", "Missing photos 1"]);
+  await page.getByRole("button", { name: "Uncertain 3" }).click();
+  await expect(page.getByRole("heading", { name: /^Uncertain/ })).toBeFocused();
+  await expect(page.getByRole("heading", { name: /^Uncertain/ })).toBeInViewport();
+  await inView();   // still there after the jump
+
+  await bar.getByRole("button", { name: "Send back" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Send back to the technician" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Say what needs changing.");
+  await dialog.getByLabel("What needs changing before you can approve it").fill("Say who received the keys in the report text.");
+  await dialog.getByRole("button", { name: "Send back to the technician" }).click();
+  await expect(bar).toContainText("Rev 1: Sent back");
+  await expect(bar.getByRole("button", { name: "Approve revision 1" })).toHaveCount(0);
+  await expect(page.getByTestId("sentback")).toContainText("Say who received the keys in the report text.");
+
+  // The technician sees why on the phone, corrects the text, and the supervisor approves the new revision from the bar.
+  await page.getByLabel("Acting as").selectOption({ label: "Imre Vasquez-Lindqvist (technician)" });
+  await page.getByRole("link", { name: "Workspace" }).click();
+  await expect(gate(page)).toContainText("Sent back by the supervisor: Say who received the keys in the report text.");
+  await gate(page).getByRole("link", { name: "Open the report" }).click();
+  await page.getByLabel("Claimed work, entry 1").fill("Door D-14 confirmed with the Block C office. Two keys handed to Marguerite Oyelaran-Hughes.");
+  await expect(bar).toContainText("Unsaved edits.");
+  await bar.getByRole("button", { name: "Save edits as revision 2" }).click();
+  await expect(bar).toContainText("Rev 2: Draft, not approved");
+  await actAsSupervisor(page);
+  await bar.getByRole("button", { name: "Approve revision 2" }).click();
+  await expect(bar).toContainText("Rev 2: Approved");
+});
+
+test("pricing: a labeled hypothesis, and a pilot form that stores privately with consent", async ({ page }) => {
+  await page.goto("/pricing");
+  await expect(page).toHaveTitle("Pricing (planned, not on sale) · FieldProof");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("$79 a month per crew");
+  await expect(page.locator(".pr-head")).toContainText("Planned price, not on sale");
+  await expect(page.locator(".pr-plan")).toContainText("$12 a month for each technician beyond five");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.locator(".pr-form [role=alert]")).toHaveText("Enter an email address we can reply to.");
+  await expect(page.getByLabel("Work email")).toBeFocused();
+  await page.getByLabel("Work email").fill("owner@example.org");
+  await page.getByLabel("Company").fill("Example Maintenance Ltd");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.locator(".pr-form [role=alert]")).toHaveText("Tick the box so we may keep these details and reply.");
+  await page.getByLabel("You may store these details and email me about a FieldProof pilot.").check();
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("heading", { name: "Thank you. We have your details." })).toBeFocused();
+  expect((await page.request.get("/api/pilot-interest")).status()).toBe(404);   // nothing reads the table back
+  // Share metadata on the landing, and only the marketing routes may be indexed.
+  await page.goto("/");
+  await expect(page).toHaveTitle("FieldProof: finish the job before you leave the site");
+  expect(await page.locator('meta[property="og:title"]').getAttribute("content")).toContain("FieldProof");
+  expect(await page.locator('meta[name="description"]').getAttribute("content")).toBeTruthy();
+  const robots = async (p: string) => (await page.request.get(p)).headers()["x-robots-tag"];
+  expect([await robots("/"), await robots("/pricing"), await robots("/work"), await robots("/report/FP-2262"), await robots("/api/session")]).toEqual([undefined, undefined, "noindex", "noindex", "noindex"]);
+  expect(await (await page.request.get("/robots.txt")).text()).toContain("Allow: /pricing$");
 });
 
 // These three intercept requests to stand in for a bad network. WebKit does not show a service worker controlled

@@ -102,7 +102,7 @@ function Workspace({ onSignedOut }: { onSignedOut: (lost: number) => void }) {
                     <tr key={o.id} data-id={o.id} className={`${picked === o.id ? "sel" : ""} ${o.live ? "live" : ""}`} onClick={() => setPicked(o.id)}>
                       <td className="jid"><button type="button" aria-pressed={picked === o.id} onClick={() => setPicked(o.id)}><span className="vh">Select </span>{o.id}</button></td>
                       <td className="win">{hhmm(o.start_min)} to {hhmm(o.end_min)}</td>
-                      <td><b>{o.task}</b><small>{o.site}</small><small>Contact: {o.contact ?? <span className="miss">not recorded</span>}</small></td>
+                      <td><b>{o.task}</b><small>{o.site}</small><small>Contact: {o.contact ?? <span className="miss">not recorded</span>}</small><small className="tech-inline">Technician: {o.technician}</small></td>
                       <td>{o.technician}</td>
                       <td><span className={`chip ${CHIP[o.status] ?? ""}`}>{o.status}</span>
                         {o.live && <small>{pending ? `Saved on device: ${pending} waiting` : `Office has ${plural(o.office_actions ?? 0, "action")}`}</small>}</td>

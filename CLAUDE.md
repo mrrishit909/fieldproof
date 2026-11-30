@@ -9,7 +9,9 @@ Commission and plan: `~/Projects/five-builds-studio/FIVE-BUILDS.md` (section 5) 
 - Two devices changing one checklist item differently is a conflict. Both versions are kept; nothing is overwritten; approval is refused until a person reconciles it.
 - The report step proposes; `checkDraft` in `worker/report.ts` decides. An entry citing an ID that is not a note or selected photo on the job is rejected. A statement about safety, compliance or hidden quality lands in "uncertain". The same gate applies to human edits.
 - A report job does not start while a photo it refers to has not arrived.
-- A revision's content never changes (database trigger `revisions_immutable`). An edit is a new revision; it supersedes an earlier approval and voids an earlier customer acceptance. Only a supervisor approves, and only the latest revision, with no open conflict and no stale checklist.
+- The recorded draft is assembled from the visitor's own checklist states, note IDs and photo IDs (`assembleRecorded`), then checked like a live one. It is still a recorded example and is labeled so; no model reads the visitor's text or photos in the demo.
+- The live request carries at most four selected photos as JPEG image blocks, and the ledger reservation is computed from a token count of exactly that request. No test may reach the network: `worker/meter.test.ts` replaces the SDK.
+- A revision's content never changes (database trigger `revisions_immutable`). An edit is a new revision; it supersedes an earlier approval and voids an earlier customer acceptance. Only a supervisor approves or sends back, and only the latest revision, with no open conflict and no stale checklist. A sent-back revision cannot be approved.
 - A customer link exposes the one approved revision of its one job and its listed photos. Only the token's hash is stored. Expired and withdrawn links return `410`.
 - Uploaded photos are JPEG, at most 300 KB, with no Exif, XMP or IPTC segment. The browser re-encodes through a canvas and strips segments (`src/photo.ts`); the server checks again (`jpegProblem`).
 - Every query is scoped by the session's `workspace_id`. The role is read from the database on every request. Zod on every body, 16 KB cap (300 KB for a photo). React text rendering only; never `dangerouslySetInnerHTML`. No inline styles or scripts in markup (CSP in `public/_headers`).
@@ -22,10 +24,11 @@ Commission and plan: `~/Projects/five-builds-studio/FIVE-BUILDS.md` (section 5) 
 ## Source policy
 
 - Migrations: add a new numbered file. Never edit an applied one.
-- `worker/meter.ts` is the only module that may import the Anthropic SDK. `meter.ts`, `lib.ts` and `migrations/0001_ledger.sql` are copies from bidpilot (first-line comment names the commit); do not edit them here.
+- `worker/meter.ts` is the only module that may import the Anthropic SDK. `meter.ts` and `lib.ts` (bidpilot@2ff7bc9) and `migrations/0001_ledger.sql` are copies from bidpilot (first-line comment names the commit); do not edit them here.
 - No ORM, state library, UI kit, CSS framework or R2. Plain CSS with the brief's tokens. 48 px controls (56 px on the phone), 7:1 text contrast, state always also a word.
 - Sample images are the original SVG drawings in `worker/fixture.ts`, labelled "Illustrative drawing" inside the image. No stock photos.
 - The characters U+2014 and U+2015 must not appear anywhere (files, copy, commits). Build one from a code point if code needs it.
+- `pilot_interest` is write-only: never add a route that reads it. Only `/` and `/pricing` may be indexed.
 - No invented customers, logos, testimonials or performance numbers. All sample data stays visibly fictional.
 
 ## Budget boundary
@@ -39,7 +42,7 @@ Commission and plan: `~/Projects/five-builds-studio/FIVE-BUILDS.md` (section 5) 
 
 1. `npm run typecheck`, `npm test`, `npm run e2e` all green on Chromium and WebKit.
 2. Open the screenshots in `evidence/` and read them: landing and workspace at 1440, 1024, 768 and 390, the report, the customer copy and its PDF.
-3. On a real iPhone: install to the Home Screen, capture with no signal, reopen, watch it synchronize. This has not been done yet.
+3. On a real iPhone and a real Android phone: install to the Home Screen, take a photo with the real camera, capture with no signal, reopen, watch it synchronize. This has not been done yet; the camera has only been exercised with Chromium's fake media stream.
 4. Replace the placeholder `database_id` in `wrangler.jsonc`; apply migrations to a disposable D1 first.
 5. Set `SESSION_SECRET` (and the API key only when live mode is being enabled) as secrets.
 6. After deploy: check `/`, a refresh on `/work`, the demo journey, a customer link in a private window, a 404, and that no paid call happened.

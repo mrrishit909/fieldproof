@@ -47,13 +47,21 @@ export async function handover(page: Page) {
 }
 export const synced = (page: Page) => expect(banner(page)).toContainText("0 items waiting");
 
+// The supervisor switch is in the side column on a desktop and in the bottom action bar on a phone.
+export async function actAsSupervisor(page: Page) {
+  await page.getByRole("button", { name: /Act as (Odalys Brennan-Whitcombe \(supervisor\)|supervisor to approve)/ }).click();
+  // The page reloads as the supervisor; wait for a control only they have before touching anything.
+  await expect(page.getByRole("button", { name: /^Approve revision \d+$/ })).toBeVisible();
+}
+export const finishChecklist = async (page: Page) => { await ticks(page); await samplePhotos(page); await note(page); await handover(page); await synced(page); };
+
 // Technician finishes, drafts the report, the supervisor approves it and creates a customer link. Returns the link path.
 export async function toCustomerLink(page: Page): Promise<string> {
   await startTech(page);
   await ticks(page); await samplePhotos(page); await note(page); await handover(page); await synced(page);
   await gate(page).getByRole("button", { name: "Draft completion report" }).click();
   await gate(page).getByRole("link", { name: "Open the report" }).click();
-  await page.getByRole("button", { name: "Act as Odalys Brennan-Whitcombe (supervisor)" }).click();
+  await actAsSupervisor(page);
   await page.getByRole("button", { name: "Approve revision 1" }).click();
   await expect(page.locator(".rep-side [role=status]")).toHaveText("Revision 1 approved.");
   await page.getByRole("button", { name: "Create customer link" }).click();

@@ -4,7 +4,7 @@ Same-origin JSON under `/api/*`, served by `worker/index.ts`. Written before the
 
 ## Rules that hold for every endpoint
 
-- **Auth.** A signed, httpOnly, `SameSite=Lax` cookie `fp_session` (HMAC-SHA-256, `worker/lib.ts`). It names a workspace and a member. Only `POST /api/demo/start`, `POST /api/demo/join` and `/api/public/*` work without it. A missing, expired or tampered cookie gets `401 no_session`.
+- **Auth.** A signed, httpOnly, `SameSite=Lax` cookie `fp_session` (HMAC-SHA-256, `worker/lib.ts`). It names a workspace and a member. Only `POST /api/demo/start`, `POST /api/demo/join`, `POST /api/pilot-interest` and `/api/public/*` work without it. A missing, expired or tampered cookie gets `401 no_session`.
 - **Workspace authorization.** On every request the member row is read again from the database, so the role is the stored one (the role inside the cookie is a placeholder and is never used). Every SQL statement is scoped by that `workspace_id`. A resource in another workspace is `404`, never `403`.
 - **Roles.** `technician` syncs device mutations and uploads photos, for jobs assigned to them. `technician` and `supervisor` reconcile conflicts, draft the report and edit it. Only `supervisor` approves, creates and withdraws customer links. `dispatcher` reads. Anything else is `403 forbidden`.
 - **Limits.** Bodies over 16 KB get `413 too_large`; the photo upload route allows 300 KB. Bodies are validated with Zod; a bad body gets `400 bad_request` with `issues`. A sync request carries at most 10 mutations. Lists are capped. A non-GET request whose `Origin` host differs from the request host gets `403 cross_origin`. At most 400 demo workspaces exist at once (`503 demo_full`); each expires after 24 hours and is swept on the next demo start.
@@ -13,7 +13,7 @@ Same-origin JSON under `/api/*`, served by `worker/index.ts`. Written before the
 - **Idempotency.** A device mutation ID (8 to 64 characters of `A-Z a-z 0-9 _ -`, made on the phone) is the primary key of `mutations`: the same ID applies at most once, however often it is sent. The report job takes a client `idempotency_key`, which becomes the job ID; repeating the request returns the same job with `reused: true`.
 - **Audit.** Every mutation writes one `audit_events` row: time, actor, action, subject, detail. A customer acceptance is recorded with actor `customer:<link id>`.
 - **Untrusted content.** Notes, names, labels and model output are data. They are stored and returned as strings and rendered by React as text. Stored photo bytes are served with `Content-Security-Policy: default-src 'none'`.
-- **Responses** carry `Cache-Control: no-store`. The service worker never caches `/api/*`.
+- **Responses** carry `Cache-Control: no-store` and `X-Robots-Tag: noindex`. App routes other than `/` and `/pricing` are also served `noindex`. The service worker never caches `/api/*`.
 
 ## Demo (public, no sign-up)
 
@@ -67,13 +67,15 @@ Errors: `401 upload_token_expired` (ask for a new token and send again), `413 to
 - Errors: `422 checklist_open` with `items[]` while any item is `todo` or `open` (finish it or raise a follow-up); `422 unknown_photo`; `404`.
 - **Waits for uploads.** While any selected photo is still `pending` the job stays `queued` with `result: {"waiting_for":["P-02"]}`. It is tried again when an upload lands and on every status poll.
 - Then `running`, then `reviewable` with `result: { rev, rejected, moved_to_uncertain, run_id, model, prompt_version }`, or `failed` with a short `error` code (`no_key`, `timeout`, `refusal`, `truncated`, `malformed`, `cap_reached`, ...). A failed job writes no revision.
-- Recorded mode replays `fixtures/recorded-report.json`; live mode calls `meteredClaude` (`worker/meter.ts`). Both pass the same `checkDraft` gate in `worker/report.ts`: an entry citing an ID that is not a note or selected photo on the job is rejected and listed under `rejected`; a statement about safety, compliance or hidden quality is moved to `uncertain` with a `flag`; observed evidence needs a photo and claimed work needs a note.
+- Recorded mode assembles the draft from the templates in `fixtures/recorded-report.json`: a template is used only if the checklist item it depends on is in the stated state, and it cites the note or photo actually attached to that item (a template whose note or photo does not exist keeps a scripted ID and is rejected below). Live mode calls `meteredClaude` (`worker/meter.ts`) with the notes and checklist as text and up to four selected photos as base64 JPEG image blocks; the reservation is taken from a token count of that same message. Both pass the same `checkDraft` gate in `worker/report.ts`: an entry citing an ID that is not a note or selected photo on the job is rejected and listed under `rejected`; a statement about safety, compliance or hidden quality is moved to `uncertain` with a `flag`; observed evidence needs a photo and claimed work needs a note.
 
 `GET /api/jobs/:id` returns `{ job }`. `POST /api/jobs/:id/cancel` returns `{ job }` or `409 already_finished`. Audit: `job.create`, `job.cancel`.
 
 `POST /api/work-orders/:id/revisions` (technician, supervisor) with `{ base_rev, sections: { claimed[], observed[], uncertain[], missing[] } }` returns `201 { rev, revisions[] }`. The edit is stored as revision `base_rev + 1`; the earlier revision is not touched (a database trigger refuses any update to revision content). If the earlier revision was approved it becomes `superseded`, and any customer acceptance of it is voided. Errors: `409 version_conflict`, `422 unknown_reference`, `422 cannot_certify`. Audit: `revision.create`.
 
-`POST /api/work-orders/:id/revisions/:rev/approve` (supervisor) returns `{ revisions[] }`. Errors: `409 version_conflict` (not the latest revision), `422 unreconciled_conflict` with `items[]`, `422 stale` (the checklist changed after the draft), `409 already_decided`. Audit: `revision.approve`.
+`POST /api/work-orders/:id/revisions/:rev/return` (supervisor) with `{ note }` (3 to 300 characters) sends the latest draft back; returns `{ revisions[] }` with `returned { by, at, note }` on that revision. A returned revision cannot be approved; the next edit or draft is a new revision. Errors: `409 version_conflict`, `409 already_decided`. Audit: `revision.return`.
+
+`POST /api/work-orders/:id/revisions/:rev/approve` (supervisor) returns `{ revisions[] }`. Errors: `409 version_conflict` (not the latest revision), `409 returned`, `422 unreconciled_conflict` with `items[]`, `422 stale` (the checklist changed after the draft), `409 already_decided`. Audit: `revision.approve`.
 
 ## Customer link
 
@@ -88,3 +90,7 @@ Public, token only, no cookie:
 | `POST /api/public/report/:token/ack` | Body `{ rev, name, accept: true }`. `201 { acknowledgement, rev }`; `200` if that revision was already accepted. `409 revision_changed` if `rev` is not the approved revision. Audit: `report.acknowledge`. |
 
 All three: `404 not_found` for an unknown token, `410 revoked`, `410 expired`.
+
+## Pilot interest (public, write-only)
+
+`POST /api/pilot-interest` with `{ email, organisation, note?, consent: true }` returns `201 { received: true }`. Stored in `pilot_interest`. No route reads that table. Errors: `400 bad_request` (consent missing or false, bad email), `429 too_many` (more than 20 in the last hour, across all visitors).
