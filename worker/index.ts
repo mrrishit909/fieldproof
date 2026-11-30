@@ -104,16 +104,20 @@ app.post("/api/demo/join", async (c) => {
 
 /* ---------- pilot interest: write-only, stored privately ---------- */
 
-// There is no route that reads this table. ponytail: one global hourly cap, no per-visitor limit;
-// put Turnstile or a per-IP limit in front if the form is ever abused.
-const PILOT_PER_HOUR = 20;
+// There is no route that reads this table. Two caps: per visitor and overall. The visitor is the connecting IP address,
+// stored only as a keyed hash (HMAC-like: SHA-256 over the server secret and the address), never the address itself.
+// ponytail: an IP is a coarse identity (shared offices, mobile carriers). Put Turnstile in front if the form is abused.
+const PILOT_PER_HOUR = 20, PILOT_PER_VISITOR_PER_HOUR = 3;
 app.post("/api/pilot-interest", async (c) => {
   const b = await body(c, z.object({ email: z.string().trim().max(200).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/), organisation: z.string().trim().min(2).max(120), note: z.string().trim().max(1000).optional(), consent: z.literal(true) }));
   if (!b.ok) return b.res;
-  const db = d1(c.env.DB);
-  const recent = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM pilot_interest WHERE at > ?", new Date(Date.now() - 3600_000).toISOString());
+  const db = d1(c.env.DB), since = new Date(Date.now() - 3600_000).toISOString();
+  const visitor = (await sha256Hex(`${c.env.SESSION_SECRET}|pilot|${c.req.header("CF-Connecting-IP") ?? "unknown"}`)).slice(0, 32);
+  const mine = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM pilot_interest WHERE visitor_hash = ? AND at > ?", visitor, since);
+  if ((mine?.n ?? 0) >= PILOT_PER_VISITOR_PER_HOUR) return fail(c, 429, "too_many", "You have already sent this form a few times in the last hour. We have your details.");
+  const recent = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM pilot_interest WHERE at > ?", since);
   if ((recent?.n ?? 0) >= PILOT_PER_HOUR) return fail(c, 429, "too_many", "Too many requests in the last hour. Please try again later.");
-  await db.run("INSERT INTO pilot_interest (at, email, organisation, note, consent) VALUES (?,?,?,?,1)", now(), b.data.email, b.data.organisation, b.data.note || null);
+  await db.run("INSERT INTO pilot_interest (at, email, organisation, note, consent, visitor_hash) VALUES (?,?,?,?,1,?)", now(), b.data.email, b.data.organisation, b.data.note || null, visitor);
   return c.json({ received: true }, 201);
 });
 

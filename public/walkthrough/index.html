@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FieldProof walkthrough: one door, from no signal to an accepted report</title>
+<meta name="description" content="A self-contained simulation of the FieldProof decision: what is only on the phone, what the office has once, what a report may claim, and what the customer accepted. Synthetic data, nothing is sent.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="walkthrough.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the walkthrough</a>
+<header class="top"><span class="brand">FIELD<i>PROOF</i></span><span class="tag">Walkthrough</span></header>
+<main id="main">
+  <h1>Can this job be closed, with proof the customer accepts?</h1>
+  <p class="lede">One fictional job: replace the hardware on door D-14. Everything below happens inside this page. Nothing is sent anywhere, no account is needed, and no model is called.</p>
+  <p id="live" class="vh" role="status" aria-live="polite"></p>
+
+  <section aria-labelledby="s1">
+    <h2 id="s1"><span class="n">1</span> Capture on site, with or without signal</h2>
+    <p>Switch the signal off, then record the work. Each action gets an ID made on the phone and is saved there first.</p>
+    <div class="row">
+      <button type="button" class="sw" id="signal" role="switch" aria-checked="true"><span class="t" aria-hidden="true"></span>Phone has signal</button>
+      <span id="banner" class="banner synced">Synchronized. 0 items waiting.</span>
+    </div>
+    <div class="acts" id="capture"></div>
+    <div class="cols">
+      <div><h3>On this phone</h3><ul id="phone" class="list"></ul></div>
+      <div><h3>At the office</h3><ul id="office" class="list"></ul><p id="repeats" class="small">Repeat sends ignored: 0.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="s2">
+    <h2 id="s2"><span class="n">2</span> A weak signal sends things twice</h2>
+    <p>On a bad connection the office can receive an action while the phone never hears back, so the phone sends it again. The office keeps one copy per ID.</p>
+    <button type="button" class="btn" id="resend">Send everything again (the reply was lost)</button>
+  </section>
+
+  <section aria-labelledby="s3">
+    <h2 id="s3"><span class="n">3</span> What the report is allowed to say</h2>
+    <p>A draft lists claimed work, what the photos show and what is uncertain. Each line cites a note or photo. Code, not the writer, decides which lines stand, using only what the office has received.</p>
+    <ul id="draft" class="draft"></ul>
+  </section>
+
+  <section aria-labelledby="s4">
+    <h2 id="s4"><span class="n">4</span> Approve, accept, and what an edit does</h2>
+    <p id="why" class="why"></p>
+    <div class="acts">
+      <button type="button" class="btn cap" id="approve">Supervisor: approve revision 1</button>
+      <button type="button" class="btn" id="accept">Customer: accept this revision</button>
+      <button type="button" class="btn" id="edit">Supervisor: edit the report after sign-off</button>
+      <button type="button" class="btn" id="reset">Start again</button>
+    </div>
+    <p id="record" class="record"></p>
+  </section>
+  <p class="small foot">Fictional data. This page is a simulation of the rules; the <a href="/work">sample job</a> runs them for real against a server, with a real offline queue.</p>
+</main>
+<script src="walkthrough.js"></script>
+</body>
+</html>
