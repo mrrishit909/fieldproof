@@ -405,7 +405,10 @@ app.all("/api/*", (c) => fail(c, 404, "not_found", "No such endpoint."));
 app.get("*", async (c) => {
   const shell = await c.env.ASSETS.fetch(new URL("/", c.req.url));
   const known = APP_ROUTES.test(new URL(c.req.url).pathname);
-  return new Response(shell.body, { status: known ? 200 : 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", ...HEADERS } });
+  // Start from the asset's own headers so the Content-Security-Policy in public/_headers also covers deep links.
+  const headers = new Headers(shell.headers);
+  for (const [k, v] of Object.entries({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", ...HEADERS })) headers.set(k, v);
+  return new Response(shell.body, { status: known ? 200 : 404, headers });
 });
 
 export default app;

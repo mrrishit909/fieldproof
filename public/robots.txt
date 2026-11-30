@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /$
+Disallow: /api/
+Disallow: /work
+Disallow: /report/
+Disallow: /r/

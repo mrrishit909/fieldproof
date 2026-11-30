@@ -1,0 +1,90 @@
+# FieldProof API
+
+Same-origin JSON under `/api/*`, served by `worker/index.ts`. Written before the UI; the UI uses nothing else.
+
+## Rules that hold for every endpoint
+
+- **Auth.** A signed, httpOnly, `SameSite=Lax` cookie `fp_session` (HMAC-SHA-256, `worker/lib.ts`). It names a workspace and a member. Only `POST /api/demo/start`, `POST /api/demo/join` and `/api/public/*` work without it. A missing, expired or tampered cookie gets `401 no_session`.
+- **Workspace authorization.** On every request the member row is read again from the database, so the role is the stored one (the role inside the cookie is a placeholder and is never used). Every SQL statement is scoped by that `workspace_id`. A resource in another workspace is `404`, never `403`.
+- **Roles.** `technician` syncs device mutations and uploads photos, for jobs assigned to them. `technician` and `supervisor` reconcile conflicts, draft the report and edit it. Only `supervisor` approves, creates and withdraws customer links. `dispatcher` reads. Anything else is `403 forbidden`.
+- **Limits.** Bodies over 16 KB get `413 too_large`; the photo upload route allows 300 KB. Bodies are validated with Zod; a bad body gets `400 bad_request` with `issues`. A sync request carries at most 10 mutations. Lists are capped. A non-GET request whose `Origin` host differs from the request host gets `403 cross_origin`. At most 400 demo workspaces exist at once (`503 demo_full`); each expires after 24 hours and is swept on the next demo start.
+- **Error shape.** `{ "error": { "code": string, "message": string, ...extra } }`. Messages are safe to show. Provider error text is never returned or stored.
+- **Optimistic concurrency.** A device mutation carries the item `base_version` it was made against; reconcile sends the item `version`; a report edit sends `base_rev`. A mismatch is a recorded conflict (sync) or `409 version_conflict`, and nothing is overwritten.
+- **Idempotency.** A device mutation ID (8 to 64 characters of `A-Z a-z 0-9 _ -`, made on the phone) is the primary key of `mutations`: the same ID applies at most once, however often it is sent. The report job takes a client `idempotency_key`, which becomes the job ID; repeating the request returns the same job with `reused: true`.
+- **Audit.** Every mutation writes one `audit_events` row: time, actor, action, subject, detail. A customer acceptance is recorded with actor `customer:<link id>`.
+- **Untrusted content.** Notes, names, labels and model output are data. They are stored and returned as strings and rendered by React as text. Stored photo bytes are served with `Content-Security-Policy: default-src 'none'`.
+- **Responses** carry `Cache-Control: no-store`. The service worker never caches `/api/*`.
+
+## Demo (public, no sign-up)
+
+| Method and path | Role | Body | Success | Errors | Audit |
+|---|---|---|---|---|---|
+| `POST /api/demo/start` | none | `{ role?: "technician" \| "supervisor" \| "dispatcher" }` | `201 { workspace_id, member, counts, expires_at }` and the cookie. New disposable workspace seeded from `worker/fixture.ts`. | `503 demo_full` | `demo.start` |
+| `POST /api/demo/reset` | any, demo only | none | `200 { workspace_id, counts }`. Restores the seed; mutations, photos, revisions, links, jobs and the log are removed. | `403 not_demo` | `demo.reset` |
+| `POST /api/demo/actor` | any, demo only | `{ member_id }` | `200 { member }` and a new cookie for that sample actor (`t0`, `sup`, `disp`). | `404`, `403 not_demo` | `demo.actor` |
+| `POST /api/demo/device-code` | any, demo only | none | `201 { code }`. A one-time code; only its hash is stored. | `403 not_demo` | `demo.device_code` |
+| `POST /api/demo/join` | none | `{ code }` | `201 { workspace_id }` and a technician cookie for the same workspace. The code stops working. | `404` | `demo.join` |
+| `POST /api/session/end` | any | none | `200 { ended: true }`, cookie cleared. | | |
+
+`seedDemo` deletes the workspace's rows and reloads them, so running it twice gives the same result. It throws for any workspace whose `kind` is not `demo`.
+
+## Reads (any role)
+
+| Path | Returns |
+|---|---|
+| `GET /api/session` | `{ workspace, member, members[], analysis_mode: "recorded" \| "live", recorded_label }` |
+| `GET /api/work-orders` | `{ day: { start_min, end_min, now_min }, orders[] }`. 200 rows at most. An order with a checklist carries `live`, `office_actions` and a status computed from what happened. |
+| `GET /api/work-orders/:id` | `{ job, analysis_mode }`. `job` has `items[]` (`n, type, label, why, state, value, version, conflict`), `notes[]`, `photos[]` (`status` is `pending` until the bytes arrive), `office { actions, repeats }`, `report { rev, status, stale }`, `report_job`, `data_version`. |
+| `GET /api/work-orders/:id/revisions` | `{ revisions[], links[] }`, newest first. Each revision has `rev, source, status, created_by, approved_by, acknowledgement, source_version, content`. Links never include a token. |
+| `GET /api/photos/:id/blob` | The stored image. `404` until it has arrived. |
+| `GET /api/audit` | `{ events[] }`, newest first, 50 at most. |
+
+## Device sync
+
+`POST /api/sync` (technician) with `{ device_id, mutations[1..10] }`. Each mutation: `{ id, job_id, item_n, base_version, kind, client_at? }` plus `bytes` (photo), `text` (note, 600 max), `received_by` (handover, 80 max) or `reason` (followup, 200 max).
+
+Returns `200 { results[] }`, one per mutation, in order: `{ id, result: "applied" | "conflict" | "rejected", duplicate, detail, photo_id?, note_id? }`.
+
+- **At most once.** The first statement is `INSERT OR IGNORE` on `(workspace_id, id)`. A resend finds the row, adds one to `repeats`, and returns the first outcome with `duplicate: true`. Every later step is keyed by the mutation ID, so a crash between steps is finished by the resend, not doubled.
+- **Conflict.** If the item's version is no longer `base_version`: the same outcome from two devices is `applied`; a different one is `conflict`. The losing edit is kept on the item (`conflict`) and nothing is overwritten until a person chooses.
+- **Rejected** (recorded once, with a reason): unknown item, a job assigned to someone else, a kind the item does not take.
+- A photo mutation creates a `pending` photo row and returns its `photo_id`; the bytes follow separately.
+- Audit: `mutation.applied`, `mutation.conflict`, `mutation.rejected` (not for duplicates).
+
+`POST /api/work-orders/:id/items/:n/reconcile` (technician, supervisor) with `{ version, keep: "current" | "incoming" }` returns `{ job }`. Errors: `404`, `409 no_conflict`, `409 version_conflict`. Keeping the incoming edit bumps the job's `data_version`, which makes any existing draft stale. Audit: `item.reconcile`.
+
+## Photo upload
+
+1. `POST /api/photos/:id/upload-token` (technician) returns `201 { token, expires_at }`. Tokens last five minutes and are bound to the workspace and the photo. `{ demo_expired: true }` issues an already expired token in sample workspaces only.
+2. `PUT /api/photos/:id/blob?token=...` (technician) with the JPEG bytes returns `201 { photo_id, stored: true }`, or `200 { stored: false }` if it had already arrived (a resend after a lost reply).
+
+Errors: `401 upload_token_expired` (ask for a new token and send again), `413 too_large` (over 300 KB), `422 not_jpeg`, `422 metadata_present` (an Exif, XMP or IPTC segment is present; nothing is stored). Stored in `photo_chunks` in 100 KB pieces. Audit: `photo.upload`. An arriving upload restarts any report job that was waiting for it.
+
+## Report
+
+`POST /api/work-orders/:id/report` (technician, supervisor) with `{ idempotency_key, photo_ids[] }` returns `202 { job, reused: false }`.
+
+- Errors: `422 checklist_open` with `items[]` while any item is `todo` or `open` (finish it or raise a follow-up); `422 unknown_photo`; `404`.
+- **Waits for uploads.** While any selected photo is still `pending` the job stays `queued` with `result: {"waiting_for":["P-02"]}`. It is tried again when an upload lands and on every status poll.
+- Then `running`, then `reviewable` with `result: { rev, rejected, moved_to_uncertain, run_id, model, prompt_version }`, or `failed` with a short `error` code (`no_key`, `timeout`, `refusal`, `truncated`, `malformed`, `cap_reached`, ...). A failed job writes no revision.
+- Recorded mode replays `fixtures/recorded-report.json`; live mode calls `meteredClaude` (`worker/meter.ts`). Both pass the same `checkDraft` gate in `worker/report.ts`: an entry citing an ID that is not a note or selected photo on the job is rejected and listed under `rejected`; a statement about safety, compliance or hidden quality is moved to `uncertain` with a `flag`; observed evidence needs a photo and claimed work needs a note.
+
+`GET /api/jobs/:id` returns `{ job }`. `POST /api/jobs/:id/cancel` returns `{ job }` or `409 already_finished`. Audit: `job.create`, `job.cancel`.
+
+`POST /api/work-orders/:id/revisions` (technician, supervisor) with `{ base_rev, sections: { claimed[], observed[], uncertain[], missing[] } }` returns `201 { rev, revisions[] }`. The edit is stored as revision `base_rev + 1`; the earlier revision is not touched (a database trigger refuses any update to revision content). If the earlier revision was approved it becomes `superseded`, and any customer acceptance of it is voided. Errors: `409 version_conflict`, `422 unknown_reference`, `422 cannot_certify`. Audit: `revision.create`.
+
+`POST /api/work-orders/:id/revisions/:rev/approve` (supervisor) returns `{ revisions[] }`. Errors: `409 version_conflict` (not the latest revision), `422 unreconciled_conflict` with `items[]`, `422 stale` (the checklist changed after the draft), `409 already_decided`. Audit: `revision.approve`.
+
+## Customer link
+
+`POST /api/work-orders/:id/share` (supervisor) with `{ expires_in_hours?: 1..720 }` (default 72) returns `201 { id, token, path, expires_at }`. Needs an approved revision (`422 not_approved`). The token is 32 random bytes, returned once; only its SHA-256 is stored. `DELETE /api/share/:id` (supervisor) withdraws it. Audit: `share.create`, `share.revoke`.
+
+Public, token only, no cookie:
+
+| Path | Returns |
+|---|---|
+| `GET /api/public/report/:token` | `{ state: "approved", job_id, rev, content, approved_by, approved_at, acknowledgement, expires_at }` for the one approved revision of the one linked job, or `{ state: "in_revision", job_id, expires_at }` when the approved revision has been replaced and the new one is not approved yet. |
+| `GET /api/public/report/:token/photos/:id` | A photo, only if that revision lists it. |
+| `POST /api/public/report/:token/ack` | Body `{ rev, name, accept: true }`. `201 { acknowledgement, rev }`; `200` if that revision was already accepted. `409 revision_changed` if `rev` is not the approved revision. Audit: `report.acknowledge`. |
+
+All three: `404 not_found` for an unknown token, `410 revoked`, `410 expired`.
