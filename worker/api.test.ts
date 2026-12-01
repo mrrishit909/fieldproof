@@ -45,7 +45,9 @@ function world(extraEnv: Record<string, string> = {}) {
     if (uploads) { await upload(cookie, "P-02"); await upload(cookie, "P-03"); }
     return r;
   };
-  const draft = (cookie: string, key = "report-key-1", photo_ids = ["P-01", "P-02", "P-03"]) => call("POST", `/api/work-orders/${JOB}/report`, cookie, { idempotency_key: key, photo_ids });
+  // Like the screen: load the job, then ask for a draft from that view of it.
+  const draft = async (cookie: string, key = "report-key-1", photo_ids = ["P-01", "P-02", "P-03"]) =>
+    call("POST", `/api/work-orders/${JOB}/report`, cookie, { idempotency_key: key, photo_ids, data_version: (await job(cookie))?.data_version ?? 1 });
   const revs = async (cookie: string) => (await call("GET", `/api/work-orders/${JOB}/revisions`, cookie)).json.revisions as any[];
   const events = (ws: string) => (raw.prepare("SELECT action FROM audit_events WHERE workspace_id = ? ORDER BY id").all(ws) as { action: string }[]).map((e) => e.action);
   return { raw, env, call, start, as, job, sync, upload, m, finish, draft, revs, events };
@@ -223,6 +225,27 @@ describe("report", () => {
     expect((await w.draft(s.cookie, "report-key-3")).status).toBe(202);
   });
 
+  it("a draft requested from a view the office has moved past is refused, so a late photo cannot be left out", async () => {
+    const w = world(), s = await w.start();
+    // The screen loaded the job when only the ticks, the first photo, the note and the handover had arrived.
+    await w.sync(s.cookie, [w.m(3, "tick"), w.m(4, "tick"), w.m(5, "photo", { bytes: 30 }), w.m(7, "note", { text: "Fitted." }), w.m(8, "handover", { received_by: "M. Oyelaran-Hughes" })]);
+    const seen = await w.job(s.cookie);
+    // Then the last photo's action arrives. The checklist is now complete at the office, but the screen has not reloaded.
+    await w.sync(s.cookie, [w.m(6, "photo", { bytes: 30 })]);
+    await w.upload(s.cookie, "P-02"); await w.upload(s.cookie, "P-03");
+    const stale = await w.call("POST", `/api/work-orders/${JOB}/report`, s.cookie, { idempotency_key: "report-key-1", photo_ids: ["P-01", "P-02"], data_version: seen.data_version });
+    expect([stale.status, stale.json.error.code, stale.json.error.current_data_version]).toEqual([409, "stale_view", seen.data_version + 1]);
+    expect(await w.revs(s.cookie)).toEqual([]);
+    expect((await w.call("GET", "/api/jobs/report-key-1", s.cookie)).status).toBe(404);   // no job was created
+    expect((await w.call("POST", `/api/work-orders/${JOB}/report`, s.cookie, { idempotency_key: "report-key-1", photo_ids: ["P-01", "P-02"] })).status).toBe(400);   // the version is required
+    // From the current view the same request works, and nothing the technician took is missing.
+    const fresh = await w.job(s.cookie);
+    expect((await w.call("POST", `/api/work-orders/${JOB}/report`, s.cookie, { idempotency_key: "report-key-2", photo_ids: fresh.photos.map((p: any) => p.id), data_version: fresh.data_version })).status).toBe(202);
+    const [r] = await w.revs(s.cookie);
+    expect(r.content.photos.map((p: any) => p.id)).toEqual(["P-01", "P-02", "P-03"]);
+    expect(r.content.rejected.map((e: any) => e.refs)).toEqual([["P-09"]]);
+  });
+
   it("acceptance: report generation waits for referenced uploads", async () => {
     const w = world(), s = await w.start();
     await w.finish(s.cookie, false);                     // every action has arrived, neither new photo has
@@ -289,7 +312,7 @@ describe("revisions, approval and acknowledgement", () => {
     expect((await w.call("POST", `/api/work-orders/${JOB}/revisions/1/approve`, disp)).status).toBe(403);
     expect((await w.call("POST", `/api/work-orders/${JOB}/share`, s.cookie, {})).status).toBe(403);
     expect((await w.call("POST", `/api/work-orders/${JOB}/revisions`, disp, { base_rev: 1, sections: r.content.sections })).status).toBe(403);
-    expect((await w.call("POST", `/api/work-orders/${JOB}/report`, disp, { idempotency_key: "report-key-5", photo_ids: [] })).status).toBe(403);
+    expect((await w.call("POST", `/api/work-orders/${JOB}/report`, disp, { idempotency_key: "report-key-5", photo_ids: [], data_version: 1 })).status).toBe(403);
   });
 
   it("an edit creates a new immutable revision; the database refuses to change an old one", async () => {

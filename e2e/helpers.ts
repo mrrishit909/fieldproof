@@ -45,7 +45,7 @@ export async function handover(page: Page) {
   await page.getByRole("button", { name: "Record handover" }).click();
   await expect(capTitle(page)).toHaveText("All 8 items done");
 }
-export const synced = (page: Page) => expect(banner(page)).toContainText("0 items waiting");
+export const synced = (page: Page) => expect(banner(page)).toContainText("0 items waiting", { timeout: 20_000 }); // a real network is slower than localhost
 
 // The supervisor switch is in the side column on a desktop and in the bottom action bar on a phone.
 export async function actAsSupervisor(page: Page) {

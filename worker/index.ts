@@ -321,7 +321,8 @@ app.put("/api/photos/:id/blob", async (c) => {
 app.post("/api/work-orders/:id/report", async (c) => {
   const s = c.var.s, id = c.req.param("id");
   if (!isCrew(s)) return denied(c, "a technician or supervisor");
-  const b = await body(c, z.object({ idempotency_key: Key, photo_ids: z.array(z.string().max(16)).max(40) }));
+  // data_version is the checklist version the requester was looking at when they chose the photos.
+  const b = await body(c, z.object({ idempotency_key: Key, photo_ids: z.array(z.string().max(16)).max(40), data_version: z.number().int().min(1) }));
   if (!b.ok) return b.res;
   const existing = await getJob(s.db, s.ws, b.data.idempotency_key);
   if (existing) {
@@ -332,6 +333,9 @@ app.post("/api/work-orders/:id/report", async (c) => {
   if (!v || !v.items.length) return fail(c, 404, "not_found", "No such job with a checklist in this workspace.");
   const open = v.items.filter((i) => i.state === "todo" || i.state === "open");
   if (open.length) return fail(c, 422, "checklist_open", `${open.length} checklist ${open.length === 1 ? "item is" : "items are"} not finished. Finish each one or raise a follow-up first.`, { items: open.map((i) => i.n) });
+  // The selection was made on some view of the job. If the job has moved on since (an action arrived that the screen
+  // had not loaded yet), that selection may be missing photos, so the request is refused and the screen reloads.
+  if (b.data.data_version !== v.data_version) return fail(c, 409, "stale_view", "The job changed after this screen last loaded it. It has been reloaded: check the photos and draft again.", { current_data_version: v.data_version });
   const unknown = b.data.photo_ids.filter((p) => !v.photos.some((x) => x.id === p));
   if (unknown.length) return fail(c, 422, "unknown_photo", `${unknown.join(", ")} is not a photo on this job.`);
   const t = now(), m = mode(c);
