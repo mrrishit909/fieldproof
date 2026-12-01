@@ -333,7 +333,7 @@ function ReportGate({ job, items, queue, session, go, offline }: { job: JobView;
   const draft = async () => {
     setBusy(true); setErr("");
     try {
-      await api(`/api/work-orders/${job.id}/report`, "POST", { idempotency_key: key.current, photo_ids: photos.map((p) => p.id).filter((p) => !skip.includes(p)) });
+      await api(`/api/work-orders/${job.id}/report`, "POST", { idempotency_key: key.current, photo_ids: photos.map((p) => p.id).filter((p) => !skip.includes(p)), data_version: job.data_version });
       key.current = newKey();
       say("Report requested.");
     } catch (e) { setErr((e as ApiError).message); }
@@ -342,6 +342,11 @@ function ReportGate({ job, items, queue, session, go, offline }: { job: JobView;
   const cancel = async () => { try { await api(`/api/jobs/${rj!.id}/cancel`, "POST"); } catch (e) { setErr((e as ApiError).message); } await refresh(); };
 
   const blocked = undone.length > 0 || unacked > 0;
+  // The photo list and the draft request come from the office's view of the job, not from this phone's own queue.
+  // After a sync that view is reloaded; until the reload has arrived it can lack actions the office already holds,
+  // so drafting waits for it. (The server also refuses a request made from an older view: 409 stale_view.)
+  const catchingUp = !blocked && (job.items.some((i) => i.state === "todo" || i.state === "open")
+    || queue.some((q) => q.kind === "photo" && q.photo_id && !q.final && !q.conflicted && !job.photos.some((p) => p.id === q.photo_id)));
   const head = running ? "in progress" : job.report && !job.report.stale ? (job.report.status === "approved" ? "approved" : job.report.status === "superseded" ? "being revised" : "with supervisor") : blocked ? "blocked" : "ready";
   return (
     <div className={`report ${blocked ? "blocked" : "ready"}`} data-testid="report-gate">
@@ -373,7 +378,8 @@ function ReportGate({ job, items, queue, session, go, offline }: { job: JobView;
           <legend>Photos to include</legend>
           {photos.map((p) => <label key={p.id} className="ck"><input type="checkbox" checked={!skip.includes(p.id)} onChange={(e) => setSkip(e.target.checked ? skip.filter((x) => x !== p.id) : [...skip, p.id])} /><span><b>{p.id}</b> {p.label}{p.status !== "uploaded" && " (uploading)"}</span></label>)}
         </fieldset>
-        <button type="button" className="btn blue" disabled={busy || offline || !canDraft} onClick={() => void draft()}>{busy ? "Requesting the draft" : job.report ? "Draft the report again" : "Draft completion report"}</button>
+        <button type="button" className="btn blue" disabled={busy || offline || !canDraft || catchingUp} onClick={() => void draft()}>{busy ? "Requesting the draft" : job.report ? "Draft the report again" : "Draft completion report"}</button>
+        {catchingUp && !offline && <p className="small" role="status">Confirming with the office what it has received. The report can be drafted in a moment.</p>}
         {offline && <p className="small">No signal: the report is drafted by the office, so this needs a connection.</p>}
         {!canDraft && <p className="small">A dispatcher can read the report but not draft it.</p>}
       </>}

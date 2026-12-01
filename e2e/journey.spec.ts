@@ -388,6 +388,8 @@ test("crew report on a phone: review state and Approve / Send back stay on scree
 
   // The technician sees why on the phone, corrects the text, and the supervisor approves the new revision from the bar.
   await page.getByLabel("Acting as").selectOption({ label: "Imre Vasquez-Lindqvist (technician)" });
+  // Switching actor reloads the page; wait for a control only the technician's view has before navigating on.
+  await expect(bar.getByRole("button", { name: "Act as supervisor to approve" })).toBeVisible();
   await page.getByRole("link", { name: "Workspace" }).click();
   await expect(gate(page)).toContainText("Sent back by the supervisor: Say who received the keys in the report text.");
   await gate(page).getByRole("link", { name: "Open the report" }).click();
@@ -508,6 +510,29 @@ test("acceptance: a reconnect creates exactly one copy of each action", async ({
   expect(job.notes.map((n: { id: string }) => n.id)).toEqual(["N-01", "N-02"]);
   expect(job.items.map((i: { version: number }) => i.version)).toEqual([1, 1, 2, 1, 1, 1, 2, 1]);
   await expect(page.locator(".queue li")).toHaveCount(2);
+});
+
+test("slow network: the report cannot be drafted from a view the office has moved past, and every photo taken is in it", async ({ page }) => {
+  await startTech(page);
+  // Every reload of the job view arrives 3 s after the office answered it, as on a poor connection. Sync itself is
+  // fast, so the phone's queue empties ("0 items waiting") well before the screen has the office's current view.
+  await page.route(`**/api/work-orders/${JOB}`, async (route) => {
+    const response = await route.fetch().catch(() => null);
+    await new Promise((r) => setTimeout(r, 3000));
+    await (response ? route.fulfill({ response }) : route.abort()).catch(() => undefined);
+  });
+  await ticks(page); await samplePhotos(page); await note(page); await handover(page);
+  await synced(page);
+  // At this moment the view on screen is older than the office's. Drafting is held until it has caught up.
+  expect((await jobApi(page)).photos.map((p: { status: string }) => p.status)).toEqual(["uploaded", "uploaded", "uploaded"]);   // the office has all three photos
+  await gate(page).getByRole("button", { name: "Draft completion report" }).click();   // waits until the button is enabled
+  await expect(gate(page)).toContainText("Revision 1: draft, waiting for supervisor review.", { timeout: 20_000 });   // each reload is 3 s late here
+  const [rev] = (await (await page.request.get(`/api/work-orders/${JOB}/revisions`)).json()).revisions;
+  expect(rev.content.photos.map((p: { id: string }) => p.id)).toEqual(["P-01", "P-02", "P-03"]);
+  expect(rev.content.rejected.map((e: { refs: string[] }) => e.refs)).toEqual([["P-09"]]);   // only the invented one
+  // The server refuses a draft request made from an older view, whatever the screen does.
+  const old = await page.request.post(`/api/work-orders/${JOB}/report`, { data: { idempotency_key: "stale-view-key-1", photo_ids: ["P-01"], data_version: 1 } });
+  expect([old.status(), (await old.json()).error.code]).toEqual([409, "stale_view"]);
 });
 
 test("acceptance: report generation waits for referenced uploads", async ({ page }) => {

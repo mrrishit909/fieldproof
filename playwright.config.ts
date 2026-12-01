@@ -9,7 +9,7 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"]],
   timeout: 120_000,
-  use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
+  use: { baseURL: process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [
     { name: "chromium", testIgnore: /camera\.spec/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     { name: "webkit", testIgnore: /camera\.spec/, use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 } } },
@@ -17,7 +17,8 @@ export default defineConfig({
     { name: "chromium-camera", testMatch: /camera\.spec/, use: { ...devices["Desktop Chrome"], permissions: ["camera"],
       launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } } },
   ],
-  webServer: {
+  // E2E_BASE_URL points the same tests at a deployed site (no local server is started).
+  webServer: process.env.E2E_BASE_URL ? undefined : {
     command: `rm -rf .wrangler/state && node scripts/ensure-dev-vars.mjs && npm run build && npm run migrate:local && wrangler dev --port ${PORT} --inspector-port 9238`,
     url: `http://localhost:${PORT}/`, reuseExistingServer: false, timeout: 120_000,
   },

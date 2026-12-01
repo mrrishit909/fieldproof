@@ -62,8 +62,9 @@ Errors: `401 upload_token_expired` (ask for a new token and send again), `413 to
 
 ## Report
 
-`POST /api/work-orders/:id/report` (technician, supervisor) with `{ idempotency_key, photo_ids[] }` returns `202 { job, reused: false }`.
+`POST /api/work-orders/:id/report` (technician, supervisor) with `{ idempotency_key, photo_ids[], data_version }` returns `202 { job, reused: false }`. `data_version` is the job's `data_version` as the requester last loaded it.
 
+- **No draft from an older view.** If `data_version` is not the job's current one (an action reached the office after the screen loaded the job), the request is refused with `409 stale_view` and `current_data_version`, and no job is created. The photo selection was made without those actions, so it could silently leave a photo out. The screen reloads and asks again; it also keeps the draft control disabled while its view is behind what its own queue has sent.
 - Errors: `422 checklist_open` with `items[]` while any item is `todo` or `open` (finish it or raise a follow-up); `422 unknown_photo`; `404`.
 - **Waits for uploads.** While any selected photo is still `pending` the job stays `queued` with `result: {"waiting_for":["P-02"]}`. It is tried again when an upload lands and on every status poll.
 - Then `running`, then `reviewable` with `result: { rev, rejected, moved_to_uncertain, run_id, model, prompt_version }`, or `failed` with a short `error` code (`no_key`, `timeout`, `refusal`, `truncated`, `malformed`, `cap_reached`, ...). A failed job writes no revision.

@@ -145,10 +145,11 @@ export async function drain(): Promise<void> {
       const t = new Date().toTimeString().slice(0, 5);
       ls.set("fp.lastsync", t);
       set({ lastSync: t });
-      await refresh();
     }
+    // The queue is released before the job view is reloaded: a slow or hung reload must not hold back the next send.
     set({ draining: false });
     if (again) { again = false; void drain(); }
+    if (touched) await refresh();
   }
 }
 
