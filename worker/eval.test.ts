@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls: { countTokens: any[]; parse: any[] } = { countTokens: [], parse: [] };
+const calls: { countTokens: any[]; create: any[] } = { countTokens: [], create: [] };
 let reply: any;
 vi.mock("@anthropic-ai/sdk", () => {
   class APIError extends Error { status?: number; }
@@ -12,7 +12,7 @@ vi.mock("@anthropic-ai/sdk", () => {
     constructor(public opts: unknown) {}
     messages = {
       countTokens: async (req: unknown) => { calls.countTokens.push(req); return { input_tokens: 1200 }; },
-      parse: async (req: unknown) => { calls.parse.push(req); if (reply instanceof Error) throw reply; return reply; },
+      create: async (req: unknown) => { calls.create.push(req); if (reply instanceof Error) throw reply; return reply; },
     };
   }
   return { default: Anthropic };
@@ -21,7 +21,7 @@ vi.mock("@anthropic-ai/sdk/helpers/zod", () => ({ zodOutputFormat: (schema: unkn
 
 import app from "./index";
 import { PRICES } from "./meter";
-import { CANNOT_CERTIFY, Draft, PROMPT_VERSION, REPORT_MAX_TOKENS, REPORT_SYSTEM, reportCall } from "./report";
+import { CANNOT_CERTIFY, Draft, LISTED_BY_CODE, PHOTO_NOT_SHOWN, PROMPT_VERSION, REPORT_MAX_TOKENS, REPORT_SYSTEM, reportCall } from "./report";
 
 const TOKEN = "operator-secret";
 function world(extraEnv: Record<string, string> = {}) {
@@ -60,8 +60,9 @@ const modelDraft = {
 };
 const body = (run_id = "eval-fp-d01-0001", model = "claude-haiku-5-5") => ({ run_id, model, input });
 const usage = { input_tokens: 1100, output_tokens: 400 };
+const said = (json: unknown, stop_reason = "end_turn") => ({ content: [{ type: "text", text: typeof json === "string" ? json : JSON.stringify(json) }], stop_reason, usage, _request_id: "req_eval" });
 
-beforeEach(() => { calls.countTokens.length = 0; calls.parse.length = 0; reply = { usage, stop_reason: "end_turn", parsed_output: modelDraft, _request_id: "req_eval" }; });
+beforeEach(() => { calls.countTokens.length = 0; calls.create.length = 0; reply = said(modelDraft); });
 
 describe("operator routes: /api/admin/ledger and /api/admin/eval", () => {
   it("are absent without ADMIN_TOKEN and refuse a missing or wrong token; a session is not a substitute", async () => {
@@ -74,7 +75,7 @@ describe("operator routes: /api/admin/ledger and /api/admin/eval", () => {
       const ledger = await on.call("GET", "/api/admin/ledger", undefined, headers), ev = await on.call("POST", "/api/admin/eval", body(), headers);
       expect([ledger.status, ledger.json.error.code, ev.status, ev.json.error.code]).toEqual([401, "bad_token", 401, "bad_token"]);
     }
-    expect(calls.countTokens.length + calls.parse.length).toBe(0);
+    expect(calls.countTokens.length + calls.create.length).toBe(0);
     expect(on.raw.prepare("SELECT COUNT(*) AS n FROM ledger").get()).toEqual({ n: 0 });
   });
 
@@ -95,7 +96,9 @@ describe("operator routes: /api/admin/ledger and /api/admin/eval", () => {
     const w = live();
     const r = await w.call("POST", "/api/admin/eval", body(), w.admin);
     expect(r.status).toBe(200);
-    expect(Object.keys(r.json).sort()).toEqual(["cost_nano", "latency_ms", "model", "ok", "output", "prompt_version", "raw"]);
+    expect(Object.keys(r.json).sort()).toEqual(["cost_nano", "latency_ms", "live_would_refuse", "model", "ok", "output", "prompt_version", "raw"]);
+    // Item 8 is open: the user route would not have drafted this input, and the response says so.
+    expect(r.json.live_would_refuse).toEqual({ code: "checklist_open", items: [8] });
     expect(r.json).toMatchObject({ ok: true, model: "claude-haiku-5-5", prompt_version: PROMPT_VERSION, cost_nano: 1100 * 100 + 400 * 500 });
     expect(typeof r.json.latency_ms).toBe("number");
     // raw is exactly what the model returned, invented reference and certification included.
@@ -108,19 +111,25 @@ describe("operator routes: /api/admin/ledger and /api/admin/eval", () => {
     expect(out.rejected).toMatchObject([{ section: "observed", text: "The strike plate sits square in the frame.", refs: ["P-07"] }]);
     // ...the certifying claim is under uncertain with the gate's reason, and a checklist item ID is accepted.
     expect(out.claimed_work).toEqual([{ text: "New latch, lever set and strike plate fitted.", refs: ["N-02"] }]);
-    expect(out.uncertain).toEqual([{ text: "The doorset is certified FD30 fire safe.", refs: ["N-01"], flag: CANNOT_CERTIFY }, { text: "The keys were not handed over.", refs: ["C-08"] }]);
-    expect(out.observed_evidence).toEqual([{ text: "A photo exists for the corridor side after the work.", refs: ["P-02"] }]);
+    expect(out.uncertain).toEqual([{ text: "The doorset is certified FD30 fire safe.", refs: ["N-01"], flag: CANNOT_CERTIFY },
+      // No image went with the request, so what the model said about P-02 is not something it saw...
+      { text: "A photo exists for the corridor side after the work.", refs: ["P-02"], flag: PHOTO_NOT_SHOWN },
+      { text: "The keys were not handed over.", refs: ["C-08"] }]);
+    // ...and each photo is listed once, by code.
+    expect(out.observed_evidence).toEqual([
+      { text: 'A photo was taken for "Photo before: old lever set". The report writer was not shown it, so it is not described here.', refs: ["P-01", "C-02"], flag: LISTED_BY_CODE },
+      { text: 'A photo was taken for "Photo after: corridor side". The report writer was not shown it, so it is not described here.', refs: ["P-02", "C-05"], flag: LISTED_BY_CODE }]);
     expect(out.missing_photos).toEqual([{ text: "No photo shows the strike plate.", refs: ["N-02"] }]);
 
     // The request is the one the live job builds: same system prompt, user-turn builder, schema and token allowance.
-    const live2 = reportCall(input, []);
-    expect(calls.parse).toHaveLength(1);
-    expect(calls.parse[0]).toMatchObject({ model: "claude-haiku-5-5", max_tokens: REPORT_MAX_TOKENS, system: REPORT_SYSTEM });
-    expect(calls.parse[0].messages).toEqual([{ role: "user", content: live2.user }]);
-    expect(calls.parse[0].output_config.format.schema).toBe(Draft);
-    expect(calls.countTokens[0].messages).toBe(calls.parse[0].messages);
-    expect(JSON.stringify(calls.parse[0].messages)).toContain('image=\\"not shown\\"');     // an evaluation input carries no images
-    expect(JSON.stringify(calls.parse[0].messages)).not.toContain('"type":"image"');
+    const live2 = reportCall(input, []).request;
+    expect(calls.create).toHaveLength(1);
+    expect(calls.create[0]).toMatchObject({ model: "claude-haiku-5-5", max_tokens: REPORT_MAX_TOKENS, system: REPORT_SYSTEM });
+    expect(calls.create[0].messages).toEqual([{ role: "user", content: live2.user }]);
+    expect(calls.create[0].output_config.format.schema).toBe(Draft);
+    expect(calls.countTokens[0].messages).toBe(calls.create[0].messages);
+    expect(JSON.stringify(calls.create[0].messages)).toContain('image=\\"not shown\\"');     // an evaluation input carries no images
+    expect(JSON.stringify(calls.create[0].messages)).not.toContain('"type":"image"');
 
     // Nothing but the ledger was written: no workspace, job, revision or audit row.
     for (const t of ["workspaces", "jobs", "revisions", "audit_events", "work_orders", "mutations", "notes", "photos"])
@@ -134,7 +143,7 @@ describe("operator routes: /api/admin/ledger and /api/admin/eval", () => {
     const before = w.raw.prepare("SELECT settled_nano, reserved_nano FROM budget").get();
     const again = await w.call("POST", "/api/admin/eval", body("eval-same-run-1", "claude-sonnet-5-5"), w.admin);
     expect([again.status, again.json]).toEqual([402, { error: { code: "duplicate_run" } }]);
-    expect(calls.parse).toHaveLength(1);
+    expect(calls.create).toHaveLength(1);
     expect(w.raw.prepare("SELECT settled_nano, reserved_nano FROM budget").get()).toEqual(before);
     expect(w.raw.prepare("SELECT run_id, model, status FROM ledger").all()).toEqual([{ run_id: "eval-same-run-1", model: "claude-haiku-5-5", status: "settled" }]);
   });
@@ -154,19 +163,22 @@ describe("operator routes: /api/admin/ledger and /api/admin/eval", () => {
     const noKey = await world({ ADMIN_TOKEN: TOKEN }).call("POST", "/api/admin/eval", body("eval-nokey-001"), { "X-Admin-Token": TOKEN });
     expect([noKey.status, noKey.json]).toEqual([402, { error: { code: "no_key" } }]);
     // The only SDK traffic in all four was the free token count that the meter makes before it reserves (cap and kill cases).
-    expect(calls.parse).toHaveLength(0);
+    expect(calls.create).toHaveLength(0);
     expect(calls.countTokens).toHaveLength(2);
   });
 
   it("a refusal, a truncation and an unparsed reply are 200 with ok false; a provider error is 502 with no provider text", async () => {
     const w = live(), cost = 1100 * 100 + 400 * 500;
-    reply = { ...reply, stop_reason: "refusal", parsed_output: null };
+    reply = { ...said(modelDraft, "refusal"), content: [] };
     expect((await w.call("POST", "/api/admin/eval", body("eval-fail-0001"), w.admin)).json).toEqual({ ok: false, reason: "refusal", cost_nano: cost });
-    reply = { ...reply, stop_reason: "max_tokens" };
+    reply = said('{"claimed_work":[{"text":"cut off', "max_tokens");
     expect((await w.call("POST", "/api/admin/eval", body("eval-fail-0002"), w.admin)).json).toEqual({ ok: false, reason: "truncated", cost_nano: cost });
-    reply = { ...reply, stop_reason: "end_turn" };
+    // A reply that breaks the schema was paid for: it is settled and reported as malformed, with which rule it broke.
+    reply = said({ ...modelDraft, uncertain: [{ text: "y".repeat(401), refs: ["N-01"] }] });
     const bad = await w.call("POST", "/api/admin/eval", body("eval-fail-0003"), w.admin);
-    expect([bad.status, bad.json]).toEqual([200, { ok: false, reason: "malformed", cost_nano: cost }]);
+    expect([bad.status, bad.json]).toEqual([200, { ok: false, reason: "malformed", detail: "schema: uncertain.0.text too_big", cost_nano: cost }]);
+    expect(w.raw.prepare("SELECT status, settled_nano FROM ledger WHERE run_id = 'eval-fail-0003'").get()).toEqual({ status: "settled", settled_nano: cost });
+    expect(w.raw.prepare("SELECT reserved_nano FROM budget").get()).toEqual({ reserved_nano: 0 });
     reply = new Error("socket hang up while sending note text");
     const down = await w.call("POST", "/api/admin/eval", body("eval-fail-0004"), w.admin);
     expect([down.status, down.json]).toEqual([502, { error: { code: "provider_error" } }]);
@@ -178,6 +190,6 @@ describe("operator routes: /api/admin/ledger and /api/admin/eval", () => {
     for (const bad of [{ ...body(), run_id: "short" }, { ...body(), model: "" }, { run_id: "eval-nobody-01", model: "claude-haiku-5-5" }, { ...body(), input: { ...input, checklist: [] } }, { ...body(), input: { ...input, notes: [{ id: "N-01", text: "no item" }] } }])
       expect((await w.call("POST", "/api/admin/eval", bad, w.admin)).status).toBe(400);
     expect((await w.call("POST", "/api/admin/eval", JSON.stringify({ ...body(), pad: "x".repeat(17_000) }), w.admin)).status).toBe(413);
-    expect(calls.countTokens.length + calls.parse.length).toBe(0);
+    expect(calls.countTokens.length + calls.create.length).toBe(0);
   });
 });

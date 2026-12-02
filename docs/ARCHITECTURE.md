@@ -37,7 +37,9 @@ customer   -> GET /api/public/report/:token  ------>  the one approved revision 
 | Propose entries under claimed work, observed evidence, uncertain, missing photos, each citing note, photo or checklist item IDs | Whether a cited ID is a note, selected photo or checklist item on the job (otherwise the entry is rejected and listed) |
 | Describe what a photo it was shown plainly shows | That any statement about safety, compliance or hidden quality lands in "uncertain" |
 | | That claimed work about a safety-relevant checklist item with no photo cited lands in "uncertain", whatever its wording |
-| | That observed evidence cites a photo and claimed work cites a note |
+| | That observed evidence cites a photo the model was actually shown, claimed work cites a note, and a missing-photo entry cites what lacks the photo |
+| | The line for a photo the model was not shown (written by code; the model is told to say nothing about it) |
+| | What happens to an entry that cites an invented ID: rejected if nothing real is left, otherwise kept as uncertain without it |
 | | That no note, label or site name can open or close a prompt tag (every untrusted field is escaped) |
 | | Checklist state, sync dedupe, conflict detection, when a draft may start (uploads arrived), staleness |
 | | Revision immutability, who may approve, what a customer link exposes |

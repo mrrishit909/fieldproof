@@ -302,11 +302,13 @@ export async function runJob(db: Sql, env: { ANTHROPIC_API_KEY?: string; CLAUDE_
   try {
     if (!view) throw new JobFailure("no_job");
     const inp = await reportInput(db, ws, view, input.photo_ids);
-    let draft: Draft, runId: string, model: string;
+    let draft: Draft, runId: string, model: string, shown: string[];
     if (queued.mode === "recorded") {
       if (recorded.job_id !== input.job_id) throw new JobFailure("no_recording");
       // Assembled from this visitor's ticks, note and photo IDs, then validated exactly like a live result.
+      // The recorded example stands for a run in which the writer was shown every selected photo.
       draft = Draft.parse(assembleRecorded(recorded.templates as Template[], inp)); runId = `recorded:${id}`; model = recorded.model;
+      shown = inp.photos.map((p) => p.id);
     } else {
       runId = `${ws}:${id}`; model = env.CLAUDE_MODEL ?? DEFAULT_MODEL;
       // The selected photos themselves go to the model, so "observed" is observed. Seeded drawings are SVG and are not sent.
@@ -316,10 +318,12 @@ export async function runJob(db: Sql, env: { ANTHROPIC_API_KEY?: string; CLAUDE_
         const stored = await readPhoto(db, ws, p.id);
         if (stored?.mime === "image/jpeg") images.push({ id: p.id, jpeg: stored.bytes });
       }
+      const call = reportCall(inp, images);
+      shown = call.shown;
       let timer: ReturnType<typeof setTimeout> | undefined;
       // A timeout fails the job here. The ledger keeps the reservation until the call settles or a person reconciles it.
       const r = await Promise.race([
-        meteredClaude(env, db, { runId, purpose: "report", model, ...reportCall(inp, images) }),
+        meteredClaude(env, db, { runId, purpose: "report", model, ...call.request }),
         new Promise<never>((_, no) => { timer = setTimeout(() => no(new JobFailure("timeout")), LIVE_TIMEOUT_MS); }),
       ]).finally(() => clearTimeout(timer));
       if (!r.ok) throw new JobFailure(r.reason);
@@ -327,7 +331,7 @@ export async function runJob(db: Sql, env: { ANTHROPIC_API_KEY?: string; CLAUDE_
     }
     // Cancelled while the work was in flight: the draft is not applied.
     if ((await getJob(db, ws, id))?.status !== "running") return;
-    const checked = validateDraft(draft, inp);
+    const checked = validateDraft(draft, inp, shown);
     const content: ReportContent = {
       job: { ...inp.job, technician: inp.technician }, sections: checked.sections, rejected: checked.rejected,
       checklist: { total: inp.checklist.length, done: inp.checklist.filter((c) => c.state === "done").length, items: inp.checklist, photo_items_without_photo: inp.photo_items_without_photo },
