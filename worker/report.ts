@@ -47,6 +47,15 @@ const describe = (i: ReportInput): string => [
   ...i.checklist.map((c) => `<checklist_item id="${itemId(c.n)}" type="${esc(c.type ?? "tick")}" photo_required="${c.type === "photo" ? "yes" : "no"}" safety_relevant="${c.safety ? "yes" : "no"}" state="${esc(c.state)}">${esc(c.label)}${c.detail ? `: ${esc(c.detail)}` : ""}</checklist_item>`),
 ].join("\n");
 
+// What an operator evaluation case supplies: the same object reportInput() builds for a live job.
+export const ReportInputBody = z.object({
+  job: z.object({ id: z.string().max(32), task: z.string().max(300), site: z.string().max(300) }),
+  notes: z.array(z.object({ id: z.string().max(16), item_n: z.number().int().min(1).max(99), text: z.string().max(600) })).max(40),
+  photos: z.array(z.object({ id: z.string().max(16), item_n: z.number().int().min(1).max(99), label: z.string().max(200) })).max(40),
+  checklist: z.array(z.object({ n: z.number().int().min(1).max(99), label: z.string().max(200), state: z.string().max(16), detail: z.string().max(300).nullable(),
+    type: z.string().max(16).optional(), safety: z.boolean().optional() })).min(1).max(60),
+});
+
 // The user turn as content blocks: the text material first, then each photo as a naming line followed by its image.
 // At most MAX_LIVE_IMAGES images are sent, each a stored JPEG (already downscaled and capped at 300 KB on the phone);
 // any other selected photo is listed by ID and checklist line only. Token counting sees exactly these blocks,
@@ -142,6 +151,14 @@ export function checkDraft(d: Draft, known: Known): { sections: Sections; reject
   }
   return { sections, rejected, moved };
 }
+
+// The one definition of "the report step": what is sent to the model, and what is done with what comes back.
+// The live job (runJob in domain.ts) and the operator evaluation route (index.ts) both use exactly these two,
+// so an evaluation measures the prompt, schema, token allowance and gate that production runs.
+export const REPORT_MAX_TOKENS = 4000;
+export const reportCall = (i: ReportInput, images: { id: string; jpeg: Uint8Array }[]) =>
+  ({ promptVersion: PROMPT_VERSION, system: REPORT_SYSTEM, user: reportBlocks(i, images), schema: Draft, maxTokens: REPORT_MAX_TOKENS });
+export const validateDraft = (d: Draft, i: ReportInput) => checkDraft(d, knownFrom(i));
 
 // Human edits arrive as sections; they go back through the same gate.
 export const SectionsBody = z.object({

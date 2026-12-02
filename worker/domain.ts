@@ -5,7 +5,7 @@ import recorded from "../fixtures/recorded-report.json";
 import { ITEMS, LIVE_JOB, MEMBERS, SEED_NOTE, SEED_PHOTO, doorSvg, workOrders } from "./fixture";
 import { sha256Hex, type d1 } from "./lib";
 import { PaidCallRefused, meteredClaude } from "./meter";
-import { Draft, MAX_LIVE_IMAGES, PROMPT_VERSION, REPORT_SYSTEM, assembleRecorded, checkDraft, knownFrom, reportBlocks, type Rejected, type ReportInput, type Sections, type Template } from "./report";
+import { Draft, MAX_LIVE_IMAGES, PROMPT_VERSION, assembleRecorded, reportCall, validateDraft, type Rejected, type ReportInput, type Sections, type Template } from "./report";
 
 export type Sql = ReturnType<typeof d1>;
 export type Role = "technician" | "supervisor" | "dispatcher";
@@ -319,7 +319,7 @@ export async function runJob(db: Sql, env: { ANTHROPIC_API_KEY?: string; CLAUDE_
       let timer: ReturnType<typeof setTimeout> | undefined;
       // A timeout fails the job here. The ledger keeps the reservation until the call settles or a person reconciles it.
       const r = await Promise.race([
-        meteredClaude(env, db, { runId, purpose: "report", model, promptVersion: PROMPT_VERSION, system: REPORT_SYSTEM, user: reportBlocks(inp, images), schema: Draft, maxTokens: 4000 }),
+        meteredClaude(env, db, { runId, purpose: "report", model, ...reportCall(inp, images) }),
         new Promise<never>((_, no) => { timer = setTimeout(() => no(new JobFailure("timeout")), LIVE_TIMEOUT_MS); }),
       ]).finally(() => clearTimeout(timer));
       if (!r.ok) throw new JobFailure(r.reason);
@@ -327,7 +327,7 @@ export async function runJob(db: Sql, env: { ANTHROPIC_API_KEY?: string; CLAUDE_
     }
     // Cancelled while the work was in flight: the draft is not applied.
     if ((await getJob(db, ws, id))?.status !== "running") return;
-    const checked = checkDraft(draft, knownFrom(inp));
+    const checked = validateDraft(draft, inp);
     const content: ReportContent = {
       job: { ...inp.job, technician: inp.technician }, sections: checked.sections, rejected: checked.rejected,
       checklist: { total: inp.checklist.length, done: inp.checklist.filter((c) => c.state === "done").length, items: inp.checklist, photo_items_without_photo: inp.photo_items_without_photo },

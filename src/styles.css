@@ -74,7 +74,9 @@ label.ck input{width:28px;height:28px;flex:none;accent-color:var(--blue);margin:
 .top .in{display:flex;align-items:center;gap:8px;max-width:1368px;margin:0 auto;padding:0 16px;min-height:52px}
 .brand{font:700 1.5rem/1 var(--cond);letter-spacing:.08em;margin-right:auto;color:var(--white);text-decoration:none;display:inline-flex;align-items:center;min-height:48px}
 .brand i{font-style:normal;color:var(--amber)}
-.top nav{display:flex}
+/* If the web fonts fail, the fallback is wider: the links scroll inside the bar instead of widening the page. */
+.top nav{display:flex;min-width:0;overflow-x:auto}
+.brand{flex:none}
 .top nav a{color:var(--white);font-weight:600;font-size:1rem;display:inline-flex;align-items:center;min-height:48px;padding:0 8px;text-decoration:none;border-bottom:4px solid transparent;white-space:nowrap}
 .top nav a[aria-current]{border-bottom-color:var(--amber)}
 .top a:focus-visible{outline-color:var(--white)}

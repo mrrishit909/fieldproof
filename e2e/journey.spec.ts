@@ -268,7 +268,7 @@ test("phone first viewport at 390x844: banner, current job and the capture contr
     for (const path of ["/", "/work"]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      expect(await overflow(page), `${path} at ${w}`).toBeLessThanOrEqual(0);
+      await expect.poll(() => overflow(page), { message: `${path} at ${w}` }).toBeLessThanOrEqual(0);   // the settled layout, not a frame mid-load
     }
   }
   await page.setViewportSize(PHONE);

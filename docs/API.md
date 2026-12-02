@@ -4,7 +4,7 @@ Same-origin JSON under `/api/*`, served by `worker/index.ts`. Written before the
 
 ## Rules that hold for every endpoint
 
-- **Auth.** A signed, httpOnly, `SameSite=Lax` cookie `fp_session` (HMAC-SHA-256, `worker/lib.ts`). It names a workspace and a member. Only `POST /api/demo/start`, `POST /api/demo/join`, `POST /api/pilot-interest` and `/api/public/*` work without it. A missing, expired or tampered cookie gets `401 no_session`.
+- **Auth.** A signed, httpOnly, `SameSite=Lax` cookie `fp_session` (HMAC-SHA-256, `worker/lib.ts`). It names a workspace and a member. Only `POST /api/demo/start`, `POST /api/demo/join`, `POST /api/pilot-interest`, `/api/public/*` and the operator routes under `/api/admin/*` (which use a token, not a session) work without it. A missing, expired or tampered cookie gets `401 no_session`.
 - **Workspace authorization.** On every request the member row is read again from the database, so the role is the stored one (the role inside the cookie is a placeholder and is never used). Every SQL statement is scoped by that `workspace_id`. A resource in another workspace is `404`, never `403`.
 - **Roles.** `technician` syncs device mutations and uploads photos, for jobs assigned to them. `technician` and `supervisor` reconcile conflicts, draft the report and edit it. Only `supervisor` approves, creates and withdraws customer links. `dispatcher` reads. Anything else is `403 forbidden`.
 - **Limits.** Bodies over 16 KB get `413 too_large`; the photo upload route allows 300 KB. Bodies are validated with Zod; a bad body gets `400 bad_request` with `issues`. A sync request carries at most 10 mutations. Lists are capped. A non-GET request whose `Origin` host differs from the request host gets `403 cross_origin`. At most 400 demo workspaces exist at once (`503 demo_full`); each expires after 24 hours and is swept on the next demo start.
@@ -100,3 +100,20 @@ All three: `404 not_found` for an unknown token, `410 revoked`, `410 expired`.
 ## Pilot interest (public, write-only)
 
 `POST /api/pilot-interest` with `{ email, organisation, note?, consent: true }` returns `201 { received: true }`. Stored in `pilot_interest`. No route reads that table. Errors: `400 bad_request` (consent missing or false, bad email), `429 too_many` (more than 20 in the last hour, across all visitors).
+
+## Operator only (never linked from the app)
+
+Both routes answer `404 not_found` unless the `ADMIN_TOKEN` secret is set, and `401 bad_token` unless the request carries that value in the `X-Admin-Token` header (digests are compared). A session cookie is neither needed nor accepted in its place. They belong to no workspace.
+
+`GET /api/admin/ledger` returns `200 { budget: { cap_nano, settled_nano, reserved_nano, kill }, by_status[]: { status, runs, reserved_nano, settled_nano }, recent[] (50 at most): { run_id, created_at, purpose, model, prompt_version, status, reserved_nano, settled_nano, input_tokens, output_tokens, stop_reason }, key_configured }`.
+
+`POST /api/admin/eval` runs one labeled evaluation case through the real report step. Body (16 KB limit, as for other JSON routes): `{ run_id, model, input }`. `run_id` is 8 to 64 characters of `A-Z a-z 0-9 _ . : -` and becomes the ledger row's ID. `model` must be one the meter prices. `input` is the object `reportInput` builds for a live job: `{ job: { id, task, site }, notes[]: { id, item_n, text }, photos[]: { id, item_n, label }, checklist[]: { n, label, state, detail, type?, safety? } }`.
+
+- It builds the request with `reportCall` (the live system prompt, user-turn builder, output schema and 4,000-token allowance), calls `meteredClaude` with purpose `eval`, then runs `validateDraft` (the live gate). The live job uses the same two functions.
+- It sends no images: an evaluation input has none, so every photo is listed to the model as "not shown".
+- It writes one ledger row and nothing else: no workspace, job, revision or audit row.
+- `200 { ok: true, output, raw, model, prompt_version, cost_nano, latency_ms }`. `raw` is the model's parsed output before the gate. `output` is after it, in the same layout (`claimed_work`, `observed_evidence`, `uncertain`, `missing_photos`, each entry `{ text, refs, flag? }`) plus `rejected[]` (`{ section, text, refs, reason }`).
+- `200 { ok: false, reason: "refusal" | "truncated" | "malformed", cost_nano }` for a model-side failure. It was paid for.
+- `402 { error: { code } }` when the meter refuses before paying: `no_key`, `stale_prices`, `unknown_model`, `prompt_too_large`, `cap_reached`, `kill_switch`, `ledger_unavailable`, `duplicate_run` (the `run_id` was used before; nothing is reserved again). The meter makes its free token count before it reserves, so `cap_reached`, `kill_switch` and `duplicate_run` follow one unbilled token-count request.
+- `502 { error: { code: "provider_error" } }` when the provider call fails. No provider text is returned. The ledger row is `released` (a 4xx) or `unknown` (reservation held).
+- `400 bad_request`, `413 too_large` as elsewhere.

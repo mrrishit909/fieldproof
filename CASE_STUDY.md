@@ -1,6 +1,6 @@
 # FieldProof: case study (draft)
 
-**Live URL:** pending deploy. **Live-run cost:** pending live run. Nothing here is from a customer: there are none.
+**Live URL:** https://fieldproof.mrrishit909.workers.dev. **Live-run cost:** pending live run. Nothing here is from a customer: there are none.
 
 ## The buyer decision
 

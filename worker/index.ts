@@ -7,9 +7,10 @@ import { z } from "zod";
 import { d1, newId, readSession, sha256Hex, signSession, type Session } from "./lib";
 import { Mutation, RECORDED_LABEL, addRevision, applyMutation, getJob, jobView, kickWaitingJobs, listOrders, listRevisions, readPhoto, reconcile, runJob, seedDemo, storePhoto, wipeWorkspace, type Role, type Sql } from "./domain";
 import { ACTORS, DAY_END_MIN, DAY_START_MIN, SAMPLE_NOW_MIN } from "./fixture";
-import { MAX_PHOTO_BYTES, SectionsBody, checkDraft, jpegProblem, knownFrom, sectionsToDraft } from "./report";
+import { MAX_PHOTO_BYTES, PROMPT_VERSION, ReportInputBody, SectionsBody, checkDraft, jpegProblem, knownFrom, reportCall, sectionsToDraft, validateDraft } from "./report";
+import { PaidCallRefused, meteredClaude } from "./meter";
 
-type Env = { DB: D1Database; ASSETS: { fetch(req: Request | URL | string): Promise<Response> }; SESSION_SECRET?: string; ANTHROPIC_API_KEY?: string; CLAUDE_MODEL?: string };
+type Env = { ADMIN_TOKEN?: string; DB: D1Database; ASSETS: { fetch(req: Request | URL | string): Promise<Response> }; SESSION_SECRET?: string; ANTHROPIC_API_KEY?: string; CLAUDE_MODEL?: string };
 type Who = Omit<Session, "role"> & { role: Role; name: string; db: Sql };
 type App = { Bindings: Env; Variables: { s: Who } };
 type C = Context<App>;
@@ -22,7 +23,7 @@ const UPLOAD_TOKEN_MS = 5 * 60 * 1000;
 const APP_ROUTES = /^\/(|pricing|work|report\/FP-\d{1,6}|r\/[A-Za-z0-9_-]{20,64})$/;
 const HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY" };
 
-type Status = 400 | 401 | 403 | 404 | 409 | 410 | 413 | 422 | 429 | 500 | 503;
+type Status = 400 | 401 | 402 | 403 | 404 | 409 | 410 | 413 | 422 | 429 | 500 | 503;
 const fail = (c: C, status: Status, code: string, message: string, extra: object = {}) => c.json({ error: { code, message, ...extra } }, status);
 const now = () => new Date().toISOString();
 const audit = (s: { db: Sql; ws: string; member: string }, action: string, subject: string, detail?: object) =>
@@ -165,9 +166,58 @@ app.post("/api/public/report/:token/ack", async (c) => {
   return c.json({ acknowledgement: a, rev: b.data.rev }, fresh === 1 ? 201 : 200);
 });
 
+/* ---------- operator only: the spend ledger and the evaluation run ---------- */
+
+// Not part of any workspace and never linked from the app. Disabled (404) unless ADMIN_TOKEN is set as a secret.
+// A session is neither needed nor accepted in place of the token.
+async function operator(c: C): Promise<Response | null> {
+  if (!c.env.ADMIN_TOKEN) return fail(c, 404, "not_found", "No such endpoint.");
+  // Compare digests so the comparison does not depend on where the strings differ.
+  if (await sha256Hex(c.req.header("X-Admin-Token") ?? "") !== await sha256Hex(c.env.ADMIN_TOKEN)) return fail(c, 401, "bad_token", "A valid X-Admin-Token header is required.");
+  return null;
+}
+
+app.get("/api/admin/ledger", async (c) => {
+  const no = await operator(c);
+  if (no) return no;
+  const db = d1(c.env.DB);
+  return c.json({
+    budget: await db.first("SELECT cap_nano, settled_nano, reserved_nano, kill FROM budget WHERE id = 1"),
+    by_status: await db.all("SELECT status, COUNT(*) AS runs, COALESCE(SUM(reserved_nano), 0) AS reserved_nano, COALESCE(SUM(settled_nano), 0) AS settled_nano FROM ledger GROUP BY status ORDER BY status"),
+    recent: await db.all("SELECT run_id, created_at, purpose, model, prompt_version, status, reserved_nano, settled_nano, input_tokens, output_tokens, stop_reason FROM ledger ORDER BY created_at DESC LIMIT 50"),
+    key_configured: !!c.env.ANTHROPIC_API_KEY,
+  });
+});
+
+// One labeled evaluation case through the real report step: the same system prompt, user-turn builder, output schema
+// and token allowance as the live job (reportCall), the same metered call, then the same gate (validateDraft).
+// It writes nothing but its ledger row: no workspace, job, revision or audit row. No photos are sent, because an
+// evaluation input carries none; every photo is therefore listed to the model as "not shown".
+app.post("/api/admin/eval", async (c) => {
+  const no = await operator(c);
+  if (no) return no;
+  const b = await body(c, z.object({ run_id: z.string().regex(/^[A-Za-z0-9_.:-]{8,64}$/), model: z.string().min(1).max(64), input: ReportInputBody }));
+  if (!b.ok) return b.res;
+  const started = Date.now();
+  let r;
+  try {
+    r = await meteredClaude(c.env, d1(c.env.DB), { runId: b.data.run_id, purpose: "eval", model: b.data.model, ...reportCall(b.data.input, []) });
+  } catch (e) {
+    if (e instanceof PaidCallRefused) return c.json({ error: { code: e.reason } }, 402);
+    // Provider text can carry case content, so only a code leaves the Worker. The ledger row says released or unknown.
+    return c.json({ error: { code: "provider_error" } }, 502);
+  }
+  if (!r.ok) return c.json({ ok: false, reason: r.reason, cost_nano: r.costNano });
+  const checked = validateDraft(r.data, b.data.input);
+  return c.json({ ok: true,
+    // Post-validation, in the Draft layout the scorer reads. Entries the gate moved carry a flag; rejected ones are listed apart.
+    output: { claimed_work: checked.sections.claimed, observed_evidence: checked.sections.observed, uncertain: checked.sections.uncertain, missing_photos: checked.sections.missing, rejected: checked.rejected },
+    raw: r.data, model: r.model, prompt_version: PROMPT_VERSION, cost_nano: r.costNano, latency_ms: Date.now() - started });
+});
+
 /* ---------- session gate ---------- */
 
-const OPEN = /^\/api\/(demo\/(start|join)|public\/|pilot-interest$)/;
+const OPEN = /^\/api\/(demo\/(start|join)|public\/|pilot-interest$|admin\/)/;
 app.use("/api/*", async (c, next) => {
   if (OPEN.test(c.req.path)) return next();
   const s = await readSession(c.env.SESSION_SECRET!, getCookie(c, COOKIE));
