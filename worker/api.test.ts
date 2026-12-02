@@ -175,7 +175,7 @@ describe("device sync", () => {
     expect((await w.revs(sup))[0].content.notes.map((n: any) => n.id)).toEqual(["N-01", "N-03"]);
     // The recorded draft follows what happened on this job: it quotes and cites the note that won, by its real ID.
     const claimed = (await w.revs(sup))[0].content.sections.claimed;
-    expect(claimed.find((e: any) => e.text.includes("Latch sticks slightly, told the office."))!.refs).toEqual(["N-03"]);
+    expect(claimed.find((e: any) => e.text.includes("Latch sticks slightly, told the office."))!.refs).toEqual(["N-03", "C-07"]);
     expect(claimed.some((e: any) => e.refs.includes("N-02"))).toBe(false);
   });
 });
@@ -259,7 +259,7 @@ describe("report", () => {
     await w.upload(s.cookie, "P-03");                    // the last upload starts the job
     const done = (await w.call("GET", "/api/jobs/report-key-1", s.cookie)).json.job;
     expect(done.status).toBe("reviewable");
-    expect(JSON.parse(done.result)).toMatchObject({ rev: 1, rejected: 1, moved_to_uncertain: 2, model: "recorded-fixture", prompt_version: "report-v3" });
+    expect(JSON.parse(done.result)).toMatchObject({ rev: 1, rejected: 1, moved_to_uncertain: 2, model: "recorded-fixture", prompt_version: "report-v4" });
     // The same key again returns the same job and writes no second revision.
     expect((await w.draft(s.cookie)).json).toMatchObject({ reused: true, job: { status: "reviewable" } });
     expect(await w.revs(s.cookie)).toHaveLength(1);
@@ -319,7 +319,7 @@ describe("revisions, approval and acknowledgement", () => {
     const w = world(), s = await w.start();
     await w.finish(s.cookie); await w.draft(s.cookie);
     const [r1] = await w.revs(s.cookie);
-    const sections = { ...r1.content.sections, claimed: [...r1.content.sections.claimed, { text: "Two keys handed over.", refs: ["N-02"] }] };
+    const sections = { ...r1.content.sections, claimed: [...r1.content.sections.claimed, { text: "Two keys handed over.", refs: ["N-02", "C-08"] }] };
     const edit = await w.call("POST", `/api/work-orders/${JOB}/revisions`, s.cookie, { base_rev: 1, sections });
     expect(edit.status).toBe(201);
     const all = await w.revs(s.cookie);

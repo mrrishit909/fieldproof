@@ -7,7 +7,7 @@ import { z } from "zod";
 import { d1, newId, readSession, sha256Hex, signSession, type Session } from "./lib";
 import { Mutation, RECORDED_LABEL, addRevision, applyMutation, getJob, jobView, kickWaitingJobs, listOrders, listRevisions, readPhoto, reconcile, runJob, seedDemo, storePhoto, wipeWorkspace, type Role, type Sql } from "./domain";
 import { ACTORS, DAY_END_MIN, DAY_START_MIN, SAMPLE_NOW_MIN } from "./fixture";
-import { MAX_PHOTO_BYTES, PROMPT_VERSION, ReportInputBody, SectionsBody, checkDraft, jpegProblem, knownFrom, reportCall, sectionsToDraft, validateDraft } from "./report";
+import { MAX_PHOTO_BYTES, PROMPT_VERSION, ReportInputBody, SectionsBody, checkDraft, jpegProblem, knownFrom, reportCall, sectionsToDraft, unfinished, validateDraft } from "./report";
 import { PaidCallRefused, meteredClaude } from "./meter";
 
 type Env = { ADMIN_TOKEN?: string; DB: D1Database; ASSETS: { fetch(req: Request | URL | string): Promise<Response> }; SESSION_SECRET?: string; ANTHROPIC_API_KEY?: string; CLAUDE_MODEL?: string };
@@ -198,21 +198,26 @@ app.post("/api/admin/eval", async (c) => {
   if (no) return no;
   const b = await body(c, z.object({ run_id: z.string().regex(/^[A-Za-z0-9_.:-]{8,64}$/), model: z.string().min(1).max(64), input: ReportInputBody }));
   if (!b.ok) return b.res;
-  const started = Date.now();
+  const started = Date.now(), call = reportCall(b.data.input, []);
+  // The user route does not draft while a checklist item is todo or open. An evaluation may still run such an input;
+  // the response says so, so nobody mistakes the result for something a user could have been shown.
+  const open = unfinished(b.data.input.checklist);
+  const live_would_refuse = open.length ? { code: "checklist_open", items: open } : null;
   let r;
   try {
-    r = await meteredClaude(c.env, d1(c.env.DB), { runId: b.data.run_id, purpose: "eval", model: b.data.model, ...reportCall(b.data.input, []) });
+    r = await meteredClaude(c.env, d1(c.env.DB), { runId: b.data.run_id, purpose: "eval", model: b.data.model, ...call.request });
   } catch (e) {
     if (e instanceof PaidCallRefused) return c.json({ error: { code: e.reason } }, 402);
     // Provider text can carry case content, so only a code leaves the Worker. The ledger row says released or unknown.
     return c.json({ error: { code: "provider_error" } }, 502);
   }
-  if (!r.ok) return c.json({ ok: false, reason: r.reason, cost_nano: r.costNano });
-  const checked = validateDraft(r.data, b.data.input);
+  // detail names schema paths and rule codes only (see meter.ts), never model text.
+  if (!r.ok) return c.json({ ok: false, reason: r.reason, ...(r.detail ? { detail: r.detail } : {}), cost_nano: r.costNano });
+  const checked = validateDraft(r.data, b.data.input, call.shown);
   return c.json({ ok: true,
     // Post-validation, in the Draft layout the scorer reads. Entries the gate moved carry a flag; rejected ones are listed apart.
     output: { claimed_work: checked.sections.claimed, observed_evidence: checked.sections.observed, uncertain: checked.sections.uncertain, missing_photos: checked.sections.missing, rejected: checked.rejected },
-    raw: r.data, model: r.model, prompt_version: PROMPT_VERSION, cost_nano: r.costNano, latency_ms: Date.now() - started });
+    raw: r.data, model: r.model, prompt_version: PROMPT_VERSION, cost_nano: r.costNano, latency_ms: Date.now() - started, live_would_refuse });
 });
 
 /* ---------- session gate ---------- */
@@ -381,8 +386,8 @@ app.post("/api/work-orders/:id/report", async (c) => {
   }
   const v = await jobView(s.db, s.ws, id);
   if (!v || !v.items.length) return fail(c, 404, "not_found", "No such job with a checklist in this workspace.");
-  const open = v.items.filter((i) => i.state === "todo" || i.state === "open");
-  if (open.length) return fail(c, 422, "checklist_open", `${open.length} checklist ${open.length === 1 ? "item is" : "items are"} not finished. Finish each one or raise a follow-up first.`, { items: open.map((i) => i.n) });
+  const open = unfinished(v.items);
+  if (open.length) return fail(c, 422, "checklist_open", `${open.length} checklist ${open.length === 1 ? "item is" : "items are"} not finished. Finish each one or raise a follow-up first.`, { items: open });
   // The selection was made on some view of the job. If the job has moved on since (an action arrived that the screen
   // had not loaded yet), that selection may be missing photos, so the request is refused and the screen reloads.
   if (b.data.data_version !== v.data_version) return fail(c, 409, "stale_view", "The job changed after this screen last loaded it. It has been reloaded: check the photos and draft again.", { current_data_version: v.data_version });
