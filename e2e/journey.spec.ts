@@ -56,8 +56,9 @@ test("demo journey: offline capture of two photos and a note, reconnect, one unr
   await gate(page).getByRole("link", { name: "Open the report" }).click();
   await expect(page).toHaveURL(/\/report\/FP-2262$/);
   await expect(page.getByTestId("recorded")).toContainText("Recorded example, not a live analysis");
-  await expect(page.locator("#sec-claimed + ul textarea, section[aria-labelledby=sec-claimed] textarea")).toHaveCount(4);
-  await expect(page.locator("section[aria-labelledby=sec-claimed] textarea").last()).toHaveValue(/As written by the technician: "Old lever set and latch removed\./);
+  await expect(page.locator("#sec-claimed + ul textarea, section[aria-labelledby=sec-claimed] textarea")).toHaveCount(3);
+  // The technician's own words are quoted, but they include fitting the safety-relevant latch with no photo cited, so the quote is held as uncertain.
+  await expect(page.locator("section[aria-labelledby=sec-uncertain] li").filter({ hasText: "Its wording matches safety-relevant checklist item C-04" }).locator("textarea")).toHaveValue(/As written by the technician: "Old lever set and latch removed\./);
   await expect(page.locator(".rejected")).toContainText("The strike plate is aligned on the frame.");
   await expect(page.locator(".rejected")).toContainText("Cites P-09, which is not a note, selected photo or checklist item on this job.");
   const uncertain = page.locator("section[aria-labelledby=sec-uncertain]");
@@ -370,8 +371,8 @@ test("crew report on a phone: review state and Approve / Send back stay on scree
   await inView();
   await expect(bar.getByRole("button", { name: "Approve revision 1" })).toBeVisible();
   await expect(bar.getByRole("button", { name: "Send back" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Report sections" }).getByRole("button")).toHaveText(["Claimed work 4", "Observed evidence 3", "Uncertain 3", "Missing photos 1"]);
-  await page.getByRole("button", { name: "Uncertain 3" }).click();
+  await expect(page.getByRole("navigation", { name: "Report sections" }).getByRole("button")).toHaveText(["Claimed work 3", "Observed evidence 3", "Uncertain 4", "Missing photos 1"]);
+  await page.getByRole("button", { name: "Uncertain 4" }).click();
   await expect(page.getByRole("heading", { name: /^Uncertain/ })).toBeFocused();
   await expect(page.getByRole("heading", { name: /^Uncertain/ })).toBeInViewport();
   await inView();   // still there after the jump

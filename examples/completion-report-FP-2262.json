@@ -1,7 +1,7 @@
 {
   "state": "approved",
   "job_id": "FP-2262",
-  "expires_at": "2026-12-05T23:38:22.318Z",
+  "expires_at": "2026-12-06T00:23:38.122Z",
   "rev": 1,
   "content": {
     "job": {
@@ -33,13 +33,6 @@
             "C-04",
             "P-02"
           ]
-        },
-        {
-          "text": "As written by the technician: \"Old lever set and latch removed. New latch, lever set and strike plate fitted. Door latches by itself when released.\"",
-          "refs": [
-            "N-02",
-            "C-07"
-          ]
         }
       ],
       "observed": [
@@ -65,12 +58,20 @@
       ],
       "uncertain": [
         {
+          "text": "As written by the technician: \"Old lever set and latch removed. New latch, lever set and strike plate fitted. Door latches by itself when released.\"",
+          "refs": [
+            "N-02",
+            "C-07"
+          ],
+          "flag": "Its wording matches safety-relevant checklist item C-04 (\"Fit new latch, lever set and strike plate\") and it rests on a note alone. It needs a photo the report writer was shown, or an inspection, before it can be stated as done."
+        },
+        {
           "text": "The door now latches by itself when released.",
           "refs": [
             "N-02",
             "C-04"
           ],
-          "flag": "This concerns a safety-relevant checklist item and rests on a note alone. It needs a photo or an inspection before it can be stated as done."
+          "flag": "This concerns a safety-relevant checklist item and rests on a note alone. It needs a photo the report writer was shown, or an inspection, before it can be stated as done."
         },
         {
           "text": "The new lock case is fire rated and safely fixed inside the door.",
@@ -209,11 +210,11 @@
       "mode": "recorded",
       "label": "Recorded example, not a live analysis",
       "model": "recorded-fixture",
-      "prompt_version": "report-v4",
-      "run_id": "recorded:3cf68c82-27c0-47ba-8b57-14dc90ce3d1d"
+      "prompt_version": "report-v6",
+      "run_id": "recorded:f9e350fd-ed3e-4706-9968-e2090390ed0a"
     }
   },
   "approved_by": "Odalys Brennan-Whitcombe",
-  "approved_at": "2026-12-02T23:38:22.246Z",
+  "approved_at": "2026-12-03T00:23:38.058Z",
   "acknowledgement": null
 }

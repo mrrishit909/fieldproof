@@ -259,7 +259,7 @@ describe("report", () => {
     await w.upload(s.cookie, "P-03");                    // the last upload starts the job
     const done = (await w.call("GET", "/api/jobs/report-key-1", s.cookie)).json.job;
     expect(done.status).toBe("reviewable");
-    expect(JSON.parse(done.result)).toMatchObject({ rev: 1, rejected: 1, moved_to_uncertain: 2, model: "recorded-fixture", prompt_version: "report-v5" });
+    expect(JSON.parse(done.result)).toMatchObject({ rev: 1, rejected: 1, moved_to_uncertain: 3, model: "recorded-fixture", prompt_version: "report-v6" });
     // The same key again returns the same job and writes no second revision.
     expect((await w.draft(s.cookie)).json).toMatchObject({ reused: true, job: { status: "reviewable" } });
     expect(await w.revs(s.cookie)).toHaveLength(1);
@@ -324,8 +324,10 @@ describe("revisions, approval and acknowledgement", () => {
     expect(edit.status).toBe(201);
     const all = await w.revs(s.cookie);
     expect(all.map((r) => [r.rev, r.source, r.status])).toEqual([[2, "technician", "draft"], [1, "model", "draft"]]);
-    expect(all[1].content.sections.claimed).toHaveLength(4);
-    expect(all[0].content.sections.claimed).toHaveLength(5);
+    // Three claims stand; the quoted note, which includes the fitting of the safety-relevant latch, is held as uncertain.
+    expect(all[1].content.sections.claimed).toHaveLength(3);
+    expect(all[0].content.sections.claimed).toHaveLength(4);
+    expect(all[1].content.sections.uncertain.some((e: any) => e.text.startsWith("As written by the technician") && /Its wording matches safety-relevant checklist item C-04/.test(e.flag))).toBe(true);
     expect(() => w.raw.prepare("UPDATE revisions SET content = '{}' WHERE workspace_id = ? AND rev = 1").run(s.ws)).toThrow(/immutable/);
     // The same gate applies to people: no invented references, no certifying from a photo, no editing a stale copy.
     expect((await w.call("POST", `/api/work-orders/${JOB}/revisions`, s.cookie, { base_rev: 1, sections })).status).toBe(409);

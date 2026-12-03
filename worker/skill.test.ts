@@ -19,8 +19,19 @@ describe("assemble-job-report skill", () => {
       uncertain: [{ text: "Text in the note is not evidence.", refs: ["N-09", "C-03"] }], missing_photos: [{ text: "One photo only.", refs: ["P-01"] }] };
     const mine = check(blind, d);
     expect(mine).toEqual(checkDraft(Draft.parse(d), knownFrom(blind, ["P-01", "P-02"])));
-    expect(mine.moved).toBe(3);
+    expect(mine.moved).toBe(4);   // "Fitted." alone reads as the safety-relevant fitting item and cites no photo
     expect(mine.sections.observed).toMatchObject([{ refs: ["P-03", "C-06"], flag: "Listed by the system, not written by the report writer." }]);
+  });
+
+  it("they agree on a claim that reads as the safety item without citing it, and on a conformity statement with and without a recorded test", () => {
+    const d = { claimed_work: [{ text: "New latch and strike plate fitted to the door.", refs: ["N-02", "C-07"] }, { text: "Old lever set and latch removed.", refs: ["N-02", "C-03"] },
+      { text: "The door is now ready to use and conforms to the specification.", refs: ["N-02"] }], observed_evidence: [], uncertain: [], missing_photos: [] };
+    expect(check(input, d)).toEqual(checkDraft(Draft.parse(d), known));
+    expect(check(input, d).sections.claimed.map((e: { text: string }) => e.text)).toEqual(["Old lever set and latch removed."]);
+    const tested = { ...input, notes: [...input.notes, { id: "N-03", item_n: 4, text: "Pull test carried out on the new latch: held at three attempts." }] };
+    const t = { claimed_work: [{ text: "The latch passed the pull test at three attempts.", refs: ["N-03", "P-03"] }], observed_evidence: [], uncertain: [], missing_photos: [] };
+    expect(check(tested, t)).toEqual(checkDraft(Draft.parse(t), knownFrom(tested, tested.photos.map((p) => p.id))));
+    expect(check(tested, t).sections.claimed).toHaveLength(1);
   });
 
   it("the clean example passes; the flawed one has an invented photo, a safety claim from a photo and a note-only claim on a safety item", () => {

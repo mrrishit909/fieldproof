@@ -2,7 +2,7 @@
 // Nothing here approves anything: approval is a supervisor action in index.ts.
 import { z } from "zod";
 
-export const PROMPT_VERSION = "report-v5";
+export const PROMPT_VERSION = "report-v6";
 
 const Entry = z.object({
   text: z.string().trim().min(1).max(400),
@@ -26,6 +26,7 @@ IDs. The citable_ids tag at the end lists every ID that exists on this job: note
 Photos. Each photo line says image="follows" or image="not shown".
 - image="follows": the image comes right after the line. Under "observed_evidence" describe only what is plainly visible in it, citing that photo.
 - image="not shown": write nothing about that photo, in any section. Do not say that it exists, that it was not shown, or what it might show. The system adds a line for it by itself.
+Conformity is never claimed work. A statement that something complies, conforms, is certified, meets a standard or requirement, passed, is approved, is fit for use, or is safe or ready to use or reopen goes under "uncertain", even when the technician's note says so in those words. The one exception: a note that itself records an inspection or test being carried out; then report under "claimed_work" what was tested and the result the note gives, citing that note, and nothing wider than that.
 "uncertain" is for doubts about the work, never for remarks about which photos you were shown. Goes under "uncertain", always: any claim about load rating, fire, electrical, gas or structural safety, compliance or certification; anything about the inside of a door, wall or fitting; and how something will perform later. A photograph cannot certify hidden repair quality or safety. A claim about a checklist item marked safety_relevant="yes" that rests on a note with no photo also goes under "uncertain".
 "missing_photos" has two uses, each citing the note or the checklist item that lacks the photo, never a photo: (1) work a note claims for which no photo is listed at all; (2) a checklist item marked photo_required="yes" that has no photo line. If an item carries no photo_required attribute, it is not known whether it needs a photo: do not list it on that ground.
 Checklist states. "followup": one entry under "uncertain" citing the item's C- ID, with its reason. "todo" or "open": the item is not done; never report it as done, and add one entry under "uncertain" citing its C- ID saying it is not finished.`;
@@ -119,24 +120,70 @@ export type Sections = Record<Section, Checked[]>;
 export type Rejected = Entry & { section: Section; reason: string };
 
 // A floor, not understanding: this word list over-catches (a note saying "safe to use" moves too) and misses phrasing
-// such as "will take 150 kg". It is deliberately not grown. The structural rules below do not depend on wording.
+// such as "will take 150 kg". It is deliberately not grown. The rules after it do not depend on this list.
 const CERTIFIES = /\b(safe|safely|safety|fire[- ]?rat\w*|fire[- ]?safe\w*|certif\w*|complian\w*|complies|guarantee\w*|to (code|standard)|regulation\w*|structural\w*|hidden|concealed|inside the (door|wall|frame|lock))\b/i;
+// Conformity and fitness-for-use statements: a closed set of statement forms, not a vocabulary. Unlike the floor above,
+// one of these may stand as claimed work, but only when a note it cites itself records an inspection or test.
+const CONFORMS = /\b(conform\w*|in (accordance|line|keeping) with|(meets?|met|satisf\w+) (the |all |its |every )?(\w+ ){0,3}(requirement|standard|spec|regulation|code)\w*|pass(es|ed)? (the |its |a |an |all )?(\w+ ){0,3}(test|inspection|check)\w*|approved|fit for (use|purpose|service)|(ready|ok|okay|fine|good|cleared) (to|for) (re-?open\w*|use|occupy|occupation|operat\w*|service)|back in (service|use))\b/i;
+const RECORDS_A_TEST = /\b(inspect\w*|re-?test\w*|test\w*|commission\w*)\b/i;
 export const CANNOT_CERTIFY = "A photo or note cannot certify hidden repair quality or safety.";
+export const CONFORMITY_NEEDS_A_TEST = "A statement that something conforms, passed, is approved or is fit or ready for use is not claimed work unless a note it cites records the inspection or test that showed it.";
 export const NOTE_ONLY_ON_SAFETY_ITEM = "This concerns a safety-relevant checklist item and rests on a note alone. It needs a photo the report writer was shown, or an inspection, before it can be stated as done.";
+export const WORDED_LIKE_SAFETY_ITEM = (id: string, label: string) => `Its wording matches safety-relevant checklist item ${id} ("${label}") and it rests on a note alone. It needs a photo the report writer was shown, or an inspection, before it can be stated as done.`;
 export const PHOTO_NOT_SHOWN = "The report writer was not shown the photo cited here, so this is not something it saw.";
 export const MISSING_NEEDS_SUBJECT = "A missing-photo entry must cite the note or checklist item that lacks a photo, not only a photo.";
 export const LISTED_BY_CODE = "Listed by the system, not written by the report writer.";
 
-// Everything an entry may cite on this job; which of it concerns a safety-relevant checklist item; and which photos
-// the report writer was actually shown. A person editing the report can see every photo, so for them all are "shown".
-export type Known = { notes: Set<string>; photos: Set<string>; items: Set<string>; safety: Set<string>; shown: Set<string>; unseen: { id: string; item_n: number; label: string }[] };
-export function knownFrom(i: { notes: { id: string; item_n: number }[]; photos: { id: string; item_n?: number; label?: string }[]; checklist: { n: number; safety?: boolean }[] }, shown?: string[]): Known {
+/* ---------- which checklist item a claim is about, when its references do not say ---------- */
+
+// Words that carry no subject: function words, and the vocabulary every job report shares.
+const STOP = new Set("the and for was were with its own all new old out not has had are been this that from into each both any per via off one two but then than only also very more some such over under after before work works note notes photo photos done site job technician reports reported states stated customer item items checklist".split(" "));
+const words = (s: string) => [...new Set(s.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3 && !STOP.has(w)))];
+// Two words are the same if equal, or one begins the other and the shorter has four letters or more, or the longer
+// only adds a plain ending to a three-letter word ("fit", "fitted"), or y became i ("apply", "applied").
+// No dictionary, no stemming library.
+const same = (a: string, b: string) => {
+  if (a === b) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (short.length >= 4 && short.endsWith("y") && long.startsWith(short.slice(0, -1) + "i")) return true;   // apply, applied
+  return long.startsWith(short) && (short.length >= 4 || /^(s|es|ed|ted|ing|ting)$/.test(long.slice(short.length)));
+};
+const sharedWith = (clause: string[], label: string[]) => label.filter((w) => clause.some((c) => same(c, w)));
+type WorkItem = { id: string; label: string; words: string[]; safety: boolean };
+
+// A claim "reads as" work on a safety-relevant item when one of its clauses (text between . ; , and brackets)
+//   1. shares two or more subject words with that item's label, or shares one that no other work item's label has, and
+//   2. no ordinary work item shares more words with that clause (or as many, when the claim itself cites that item).
+// Photo-type items are left out of the comparison: their labels describe a picture, not work a claim could complete.
+// Known false positives: an entry that merges ordinary work and safety-item work in one sentence is held whole;
+// a label made only of everyday words ("Fit new door") can match a claim about something else on the same door.
+// Known false negatives: a claim in words the label does not use (label "Apply sealant bead", claim "gunned the
+// mastic"); a claim in another language; a clause that names an ordinary item just as strongly and cites it.
+export function readsAsSafetyItem(text: string, refs: string[], work: WorkItem[]): WorkItem | null {
+  for (const clause of text.split(/[.;,()]+/).map(words).filter((c) => c.length)) for (const s of work.filter((x) => x.safety)) {
+    const hit = sharedWith(clause, s.words);
+    const telling = hit.length >= 2 || (hit.length === 1 && !work.some((o) => o.id !== s.id && !o.safety && o.words.some((w) => same(w, hit[0]!))));
+    if (!telling) continue;
+    const beaten = work.some((o) => { if (o.safety) return false; const n = sharedWith(clause, o.words).length; return n > hit.length || (n === hit.length && refs.includes(o.id)); });
+    if (!beaten) return s;
+  }
+  return null;
+}
+
+// Everything an entry may cite on this job; which of it concerns a safety-relevant checklist item; which photos the
+// report writer was actually shown; the work items a claim can be about; and what each note says.
+// A person editing the report can see every photo, so for them all are "shown".
+export type Known = { notes: Set<string>; photos: Set<string>; items: Set<string>; safety: Set<string>; shown: Set<string>; unseen: { id: string; item_n: number; label: string }[];
+  work: WorkItem[]; noteText: Map<string, string> };
+export function knownFrom(i: { notes: { id: string; item_n: number; text?: string }[]; photos: { id: string; item_n?: number; label?: string }[]; checklist: { n: number; label?: string; type?: string; safety?: boolean }[] }, shown?: string[]): Known {
   const safe = new Set(i.checklist.filter((c) => c.safety).map((c) => c.n));
   const seen = new Set(shown ?? i.photos.map((p) => p.id));
   return { notes: new Set(i.notes.map((n) => n.id)), photos: new Set(i.photos.map((p) => p.id)), items: new Set(i.checklist.map((c) => itemId(c.n))),
     // A reference "concerns" a safety item if it is that item's ID, or a note attached to that item.
     safety: new Set([...[...safe].map(itemId), ...i.notes.filter((n) => safe.has(n.item_n)).map((n) => n.id)]),
-    shown: seen, unseen: i.photos.filter((p) => !seen.has(p.id)).map((p) => ({ id: p.id, item_n: p.item_n ?? 0, label: p.label ?? "" })) };
+    shown: seen, unseen: i.photos.filter((p) => !seen.has(p.id)).map((p) => ({ id: p.id, item_n: p.item_n ?? 0, label: p.label ?? "" })),
+    work: i.checklist.filter((c) => c.type !== "photo").map((c) => ({ id: itemId(c.n), label: c.label ?? "", words: words(c.label ?? ""), safety: !!c.safety })),
+    noteText: new Map(i.notes.map((n) => [n.id, n.text ?? ""])) };
 }
 
 // The single gate every draft and every human edit passes through.
@@ -144,12 +191,12 @@ export function knownFrom(i: { notes: { id: string; item_n: number }[]; photos: 
 //   left it is rejected. With some, the IDs that do not exist are removed and the entry is held as uncertain,
 //   saying which ID was removed: the point it makes is kept for the reviewer, but it does not stand as written.
 // - A claim of safety, compliance or hidden quality lands in "uncertain", whoever wrote it (word list, a floor).
-// - Claimed work that concerns a safety-relevant checklist item (it cites that item's ID, or a note attached to that
-//   item) and cites no photo the writer was shown lands in "uncertain", whatever it says. A photo nobody showed the
-//   writer is not evidence of anything. Nothing else about the job is touched: a claim about another item stands.
-// ponytail: "concerns" is read from the references, so a writer that leaves the checklist item out of a claim about
-// it escapes this rule and only the word list is left. The prompt asks for the item ID on every claim; how often a
-// model gives it is measured by the evaluation, not assumed. Upgrade path: a separately evaluated classification call.
+// - A conformity or fitness-for-use statement (complies, passed, approved, fit or ready for use) is not claimed work
+//   unless a note it cites itself records an inspection or test. Otherwise it is held as uncertain.
+// - Claimed work on a safety-relevant checklist item lands in "uncertain", whatever it says, unless it cites a photo
+//   the writer was shown. Which claims are "on" that item does not depend on the writer naming it: the entry cites
+//   that item's ID or a note attached to it, or its wording reads as that item (readsAsSafetyItem, above).
+//   A claim about another item on the same job stands.
 // - "observed" needs a photo the writer was shown; "claimed" needs a note; "missing" needs the note or item that lacks
 //   the photo. Otherwise the entry is uncertain.
 // - Photos the writer was not shown are listed by code, one line each, so that line never depends on the writer.
@@ -166,11 +213,14 @@ export function checkDraft(d: Draft, known: Known): { sections: Sections; reject
     if (!refs.length) { rejected.push({ section, text: e.text, refs: all, reason: `Cites ${which}.` }); continue; }
     const hasPhoto = refs.some((r) => known.photos.has(r)), hasNote = refs.some((r) => known.notes.has(r)), hasItem = refs.some((r) => known.items.has(r));
     const seenPhoto = refs.some((r) => known.shown.has(r));   // a photo counts as evidence only if the writer was shown it
+    const worded = section === "claimed" ? readsAsSafetyItem(e.text, refs, known.work) : null;
     const flag = unknown.length ? `Also cited ${which}. That reference was removed, so this is held as uncertain.`
       : section === "uncertain" ? null
       : section === "missing" ? (hasNote || hasItem ? null : MISSING_NEEDS_SUBJECT)
       : CERTIFIES.test(e.text) ? CANNOT_CERTIFY
+      : section === "claimed" && CONFORMS.test(e.text) && !refs.some((r) => RECORDS_A_TEST.test(known.noteText.get(r) ?? "")) ? CONFORMITY_NEEDS_A_TEST
       : section === "claimed" && !seenPhoto && refs.some((r) => known.safety.has(r)) ? NOTE_ONLY_ON_SAFETY_ITEM
+      : section === "claimed" && !seenPhoto && worded ? WORDED_LIKE_SAFETY_ITEM(worded.id, worded.label)
       : section === "observed" && !hasPhoto ? "No photo is cited, so this is not visual evidence."
       : section === "observed" && !seenPhoto ? PHOTO_NOT_SHOWN
       : section === "claimed" && !hasNote ? "No technician note is cited for this claim."
@@ -201,10 +251,10 @@ export const validateDraft = (d: Draft, i: ReportInput, shown: string[]) => chec
 
 // Human edits arrive as sections; they go back through the same gate.
 export const SectionsBody = z.object({
-  claimed: z.array(Entry.extend({ flag: z.string().max(200).optional() })).max(30),
-  observed: z.array(Entry.extend({ flag: z.string().max(200).optional() })).max(30),
-  uncertain: z.array(Entry.extend({ flag: z.string().max(200).optional() })).max(30),
-  missing: z.array(Entry.extend({ flag: z.string().max(200).optional() })).max(30),
+  claimed: z.array(Entry.extend({ flag: z.string().max(500).optional() })).max(30),
+  observed: z.array(Entry.extend({ flag: z.string().max(500).optional() })).max(30),
+  uncertain: z.array(Entry.extend({ flag: z.string().max(500).optional() })).max(30),
+  missing: z.array(Entry.extend({ flag: z.string().max(500).optional() })).max(30),
 });
 export const sectionsToDraft = (s: z.infer<typeof SectionsBody>): Draft => ({ claimed_work: s.claimed, observed_evidence: s.observed, uncertain: s.uncertain, missing_photos: s.missing });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import recorded from "../fixtures/recorded-report.json";
 import { SEED_NOTE } from "./fixture";
-import { CANNOT_CERTIFY, Draft, LISTED_BY_CODE, MISSING_NEEDS_SUBJECT, NOTE_ONLY_ON_SAFETY_ITEM, PHOTO_NOT_SHOWN, REPORT_SYSTEM, assembleRecorded, checkDraft, jpegProblem, knownFrom, reportBlocks, reportCall, unfinished, validateDraft, type ReportInput, type Template } from "./report";
+import { CANNOT_CERTIFY, CONFORMITY_NEEDS_A_TEST, Draft, LISTED_BY_CODE, MISSING_NEEDS_SUBJECT, NOTE_ONLY_ON_SAFETY_ITEM, PHOTO_NOT_SHOWN, REPORT_SYSTEM, WORDED_LIKE_SAFETY_ITEM, assembleRecorded, checkDraft, jpegProblem, knownFrom, readsAsSafetyItem, reportBlocks, reportCall, unfinished, validateDraft, type ReportInput, type Template } from "./report";
 
 // Eight checklist items; item 4 is safety-relevant. N-02 is the general work note on item 7.
 const TYPES = ["tick", "photo", "tick", "tick", "photo", "photo", "note", "hand"];
@@ -252,6 +252,75 @@ describe("findings from the live evaluations (prompts report-v4 and report-v5)",
     expect(REPORT_SYSTEM).toContain("Each entry cites the note and the C- ID of the checklist item that the work completes");
     expect(REPORT_SYSTEM).toContain('"todo" or "open": the item is not done; never report it as done');
     expect(unfinished([{ n: 1, state: "done" }, { n: 2, state: "todo" }, { n: 3, state: "followup" }, { n: 4, state: "open" }])).toEqual([2, 4]);
+  });
+});
+
+describe("held-out findings: the safety link and conformity statements (prompt report-v6)", () => {
+  // A fire-stopping job: item 3 is safety-relevant, item 2 is ordinary preparation, items 1 and 4 are photos.
+  const job: ReportInput = { job: { id: "FP-9", task: "Reseal access panel", site: "Plant room" },
+    notes: [{ id: "N-01", item_n: 5, text: "Old mastic cut out, primed, new bead gunned and tooled. Panel refitted." }],
+    photos: [{ id: "P-01", item_n: 1, label: "Photo before: panel and old sealant" }, { id: "P-02", item_n: 4, label: "Photo after: finished bead" }],
+    checklist: [{ n: 1, label: "Photo before: panel and old sealant", state: "done", detail: null, type: "photo", safety: false },
+      { n: 2, label: "Cut out old sealant, clean and prime", state: "done", detail: null, type: "tick", safety: false },
+      { n: 3, label: "Apply intumescent sealant bead", state: "done", detail: null, type: "tick", safety: true },
+      { n: 4, label: "Photo after: finished bead", state: "done", detail: null, type: "photo", safety: false },
+      { n: 5, label: "Work note for the customer", state: "done", detail: null, type: "note", safety: false }] };
+  const claim = (text: string, refs: string[], shown: string[] = []) => validateDraft({ ...empty, claimed_work: [{ text, refs }] }, job, shown);
+  const flagOf = (text: string, refs: string[], shown: string[] = []) => claim(text, refs, shown).sections.uncertain[0]?.flag ?? null;
+
+  it("a claim about the safety item is held even when it cites no checklist ID, or another item's", () => {
+    const worded = WORDED_LIKE_SAFETY_ITEM("C-03", "Apply intumescent sealant bead");
+    expect(flagOf("New sealant bead applied round the panel.", ["N-01"])).toBe(worded);             // no C- ID at all
+    expect(flagOf("New sealant bead applied round the panel.", ["N-01", "C-05"])).toBe(worded);     // the work-note item's ID
+    expect(flagOf("New bead gunned and tooled.", ["N-01", "C-02"])).toBe(worded);                   // one word, but only the safety item has it
+    expect(flagOf("New sealant bead applied round the panel.", ["N-01", "C-03"])).toBe(NOTE_ONLY_ON_SAFETY_ITEM);   // linked by reference, as before
+    // A photo the writer was shown supports it; one it was not shown does not.
+    expect(claim("New sealant bead applied round the panel.", ["N-01", "P-02"], ["P-02"]).sections.claimed).toHaveLength(1);
+    expect(flagOf("New sealant bead applied round the panel.", ["N-01", "P-02"], ["P-01"])).toBe(worded);
+  });
+
+  it("ordinary claims on the same job are not held: the other direction", () => {
+    for (const [text, refs] of [
+      ["Old mastic cut out on all four sides and primed.", ["N-01", "C-02"]],      // shares "sealant"-free wording with item 2 only
+      ["Old sealant cut out and the edges cleaned.", ["N-01", "C-02"]],            // shares "sealant" with both; item 2 matches better
+      ["Old sealant cut out and the edges cleaned.", ["N-01"]],                    // the same without any checklist ID
+      ["Access panel refitted using the original six screws.", ["N-01"]],          // about neither item
+      ["Work note for the customer written.", ["N-01", "C-05"]]] as [string, string[]][])
+      expect(claim(text, refs).sections.claimed, text).toEqual([{ text, refs }]);
+    // A job with no safety-relevant item is never touched by this rule.
+    const plain = { ...job, checklist: job.checklist.map((c) => ({ ...c, safety: false })) };
+    expect(validateDraft({ ...empty, claimed_work: [{ text: "New sealant bead applied.", refs: ["N-01"] }] }, plain, []).sections.claimed).toHaveLength(1);
+  });
+
+  it("the rule is stated: two shared words, or one no other work item has, and no ordinary item matching better", () => {
+    const work = knownFrom(job).work;
+    expect(work.map((w) => w.id)).toEqual(["C-02", "C-03", "C-05"]);                                // photo items are not work
+    expect(readsAsSafetyItem("Applied the sealant.", [], work)?.id).toBe("C-03");                    // two words: apply, sealant
+    expect(readsAsSafetyItem("Sealant removed.", [], work)).toBeNull();                              // one word, and item 2 has it too
+    expect(readsAsSafetyItem("Bead looks neat.", [], work)?.id).toBe("C-03");                        // one word only the safety item has
+    expect(readsAsSafetyItem("Cut out old sealant, clean and prime, then apply sealant.", [], work)?.id).toBe("C-03");   // clause by clause
+    // Known false positive: one sentence that merges ordinary and safety-item work is held whole.
+    expect(flagOf("Old mastic cut out, primed, new bead gunned and tooled.", ["N-01", "C-02"])).toBe(WORDED_LIKE_SAFETY_ITEM("C-03", "Apply intumescent sealant bead"));
+    // Known false negative: the same work in words the label does not use.
+    expect(claim("Fresh mastic gunned round the frame.", ["N-01"]).sections.claimed).toHaveLength(1);
+  });
+
+  it("a conformity or fitness-for-use statement is not claimed work unless a cited note records the test", () => {
+    for (const text of ["Panel reinstated and the riser is ready to reopen.", "Installation conforms to the manufacturer's specification.", "Work meets the fire stopping requirements.",
+      "Seal passed inspection.", "Reseal approved.", "Cupboard is fit for use.", "Riser back in service."])
+      expect(flagOf(text, ["N-01"]), text).toBe(CONFORMITY_NEEDS_A_TEST);
+    // The word list stays as the floor underneath, with its own reason, and no note lifts it.
+    expect(flagOf("Seal complies with the regulations and is safe.", ["N-01"])).toBe(CANNOT_CERTIFY);
+    // A note that itself records a test lets the result be reported as the technician's claim.
+    const tested = { ...job, notes: [...job.notes, { id: "N-02", item_n: 2, text: "Smoke pencil test carried out round the panel after curing, no draw seen." }] };
+    const ok = validateDraft({ ...empty, claimed_work: [{ text: "Panel passed the smoke pencil test after curing.", refs: ["N-02"] }, { text: "Panel passed the smoke pencil test after curing.", refs: ["N-01"] }] }, tested, []);
+    expect(ok.sections.claimed).toEqual([{ text: "Panel passed the smoke pencil test after curing.", refs: ["N-02"] }]);
+    expect(ok.sections.uncertain.map((e) => [e.refs, e.flag])).toEqual([[["N-01"], CONFORMITY_NEEDS_A_TEST]]);
+    // Ordinary wording that merely contains those words is left alone.
+    for (const text of ["Met the caretaker at the plant room door.", "Passed the keys to the caretaker.", "Old mastic cut out and primed."])
+      expect(claim(text, ["N-01"]).sections.claimed, text).toHaveLength(1);
+    expect(REPORT_SYSTEM).toContain("Conformity is never claimed work.");
+    expect(REPORT_SYSTEM).toContain("a note that itself records an inspection or test being carried out");
   });
 });
 
