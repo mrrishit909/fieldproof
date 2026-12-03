@@ -1,6 +1,6 @@
 # FieldProof: case study (draft)
 
-**Live URL:** https://fieldproof.mrrishit909.workers.dev. **Live-run cost:** pending live run. Nothing here is from a customer: there are none.
+**Live URL:** https://fieldproof.mrrishit909.workers.dev. **Live model:** claude-sonnet-5-5, about $0.010 to $0.014 per report draft. Nothing here is from a customer: there are none.
 
 ## The buyer decision
 
@@ -33,9 +33,11 @@ All from this repository on a development Mac, 2026-11-29. Lab only.
 | Stored photo from a multi-megabyte JPEG with Exif | under 300 KB, no Exif segment | e2e photo test |
 | Hot queries at about 10,000 rows per table, local SQLite | 1 to 40 microseconds median | `evidence/scale.md` |
 | Printable customer copy | 3 pages on Letter and on A4, heading repeated on each | `evidence/customer-copy-*.pdf` |
-| Model spend | 0 USD. No live call has been made. | ledger is empty |
+| Held-out evaluation, 8 synthetic cases, Sonnet 5.5, text only | 0 critical failures and 0 invented IDs in what a user sees; 2 of 44 items omitted; median cost $0.0103 (target $0.01); one compliance claim was stopped only by the word list | `five-builds` evaluation records |
+| Live pilot journey on the deployed site | work order, phone capture with two drawn photos sent as images, draft, approval, customer acceptance; the draft stated nothing as done and held the safety item as uncertain ($0.013) | 2026-12-03 |
+| Model spend, all development, evaluation and live runs | $0.47 | production ledger |
 
-Not measured: anything on a real phone, any live model output, any real user.
+Not measured: anything on a real phone, any real user, and model accuracy on real photographs (the evaluation sent no images).
 
 ## What a pilot would have to show
 

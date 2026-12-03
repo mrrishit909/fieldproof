@@ -66,4 +66,4 @@ echo "/work            $DEEP   (want 200)"
 echo "/no-such-page    $MISSING   (want 404)"
 echo "/api/session     $API   (want 401: no session, and proof the secret is configured; 500 means it is not)"
 [ "$ROOT" = 200 ] && [ "$DEEP" = 200 ] && [ "$MISSING" = 404 ] && [ "$API" = 401 ] || { echo "One or more checks failed." >&2; exit 1; }
-echo "Deployed. No paid call was made and no API key was set."
+if npx wrangler secret list 2>/dev/null | grep -q '"ANTHROPIC_API_KEY"'; then echo "Deployed. No paid call was made. ANTHROPIC_API_KEY is set (value not shown): pilot workspaces run live."; else echo "Deployed. No paid call was made. ANTHROPIC_API_KEY is not set: everything runs in recorded mode."; fi
