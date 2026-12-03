@@ -2,10 +2,11 @@
 // the report gate, the checklist and everything this phone has sent. On desktop the same component is the live panel.
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, hhmm, newKey, plural, type JobView, type SessionInfo } from "./api";
+import { draftFailure } from "../worker/messages";
 import { doorSvg, type DrawingKind } from "../worker/fixture";
 import { Link, useApp } from "./main";
 import { compressPhoto, frameFromVideo } from "./photo";
-import { JOB_ID, STATE_WORD, clearDevice, device, enqueue, refresh, retry, setDropReplies, setSignal, syncNow, thumbUrl, useDevice, viewItems, waiting, type QItem, type ViewItem } from "./sync";
+import { STATE_WORD, clearDevice, device, enqueue, refresh, retry, setDropReplies, setSignal, syncNow, thumbUrl, useDevice, viewItems, waiting, type QItem, type ViewItem } from "./sync";
 
 const KIND_WORD: Record<string, string> = { tick: "Tick", photo: "Photo", note: "Note", handover: "Handover", followup: "Follow-up" };
 const THUMB_WORD: Record<string, string> = { tick: "TICK", note: "NOTE", handover: "KEYS", followup: "F-UP", photo: "PHOTO" };
@@ -18,6 +19,7 @@ export function Device({ session, onSignedOut }: { session: SessionInfo; onSigne
   const focusCap = useRef(false);
   const dlg = useRef<HTMLDialogElement>(null), signOutBtn = useRef<HTMLButtonElement>(null);
 
+  const doSignOutEmpty = async () => { await clearDevice(); try { await api("/api/session/end", "POST"); } catch { /* offline: nothing on the device anyway */ } onSignedOut(0); };
   const w = waiting(d.items), failed = w.filter((i) => i.state === "failed").length, syncing = w.some((i) => i.state === "syncing");
   const noSignal = d.noSignal || d.browserOffline;
   const items = job ? viewItems(job, d.items) : [];
@@ -31,9 +33,17 @@ export function Device({ session, onSignedOut }: { session: SessionInfo; onSigne
 
   if (!job) return (
     <div className="device">
-      <p className="devcap">Technician's phone: {JOB_ID}</p>
+      <p className="devcap">Technician's phone</p>
       <div className="panel in-device">
         {d.loadError ? <><p role="alert">{d.loadError}</p><button className="btn" onClick={() => void refresh()}>Try again</button></>
+          // The workspace has loaded and holds no work order for this person: an empty state, not a spinner.
+          : d.day && !d.day.current ? <>
+            <h2 tabIndex={-1}>No job yet</h2>
+            <p>{session.member.role === "technician" ? "No work order is assigned to you. Your supervisor creates it; then it appears here." : "This workspace has no work order with a checklist yet."}</p>
+            {session.member.role !== "technician" && session.workspace.kind === "pilot" && <Link className="btn cap" to="/orders/new">Create a work order</Link>}
+            <button className="btn" onClick={() => void refresh()}>Check again</button>
+            <button className="btn" type="button" onClick={() => void doSignOutEmpty()}>Sign out</button>
+          </>
           : d.ready && noSignal ? <><p>No signal, and today's jobs are not on this device yet. Connect once to load them.</p><button className="btn" onClick={() => void refresh()}>Try again</button></>
           : <p className="loading" aria-busy="true">Loading today's jobs</p>}
         {d.noSignal && <button className="btn" onClick={() => setSignal(false)}>Turn off "Simulate no signal"</button>}
@@ -90,7 +100,7 @@ export function Device({ session, onSignedOut }: { session: SessionInfo; onSigne
       <div className="job">
         <div className="row"><span className="id">{job.id}</span><span className="chip s-synced">{job.status === "On site" ? `On site since ${hhmm(job.start_min)}` : job.status}</span></div>
         <h2>{job.task}</h2>
-        <p>{job.site}. Site contact: {handover ? handover : <span className="miss">not recorded</span>}.</p>
+        <p>{job.site}. Site contact: {handover ?? job.contact ?? <span className="miss">not recorded</span>}.</p>
       </div>
 
       <div className="colA">
@@ -100,7 +110,7 @@ export function Device({ session, onSignedOut }: { session: SessionInfo; onSigne
             <h3 ref={capTitle} tabIndex={-1}>This phone belongs to the technician</h3>
             <p className="why">{session.member.display_name} is signed in as {session.member.role}. Capture is done by the technician assigned to the job.</p>
             {demo && <ActAs member="t0" label="Act as Imre Vasquez-Lindqvist (technician)" />}
-          </> : active ? <Capture key={active.n} item={active} total={items.length} titleRef={capTitle} add={add} />
+          </> : active ? <Capture key={active.n} item={active} total={items.length} titleRef={capTitle} add={add} demo={demo} />
             : <><p className="k">Checklist</p><h3 ref={capTitle} tabIndex={-1}>All {items.length} items done</h3><p>Check the report status below.</p></>}
         </div>
         <ReportGate job={job} items={items} queue={d.items} session={session} go={go} offline={noSignal || offline} />
@@ -126,7 +136,7 @@ export function Device({ session, onSignedOut }: { session: SessionInfo; onSigne
 
         <div className="sec">
           <h3 id="q-h">Sent from this phone</h3>
-          {d.items.length === 0 && <p className="empty">Nothing has been captured on this phone yet. The first two items were synchronized earlier today.</p>}
+          {d.items.length === 0 && <p className="empty">Nothing has been captured on this phone yet.{demo && " The first two items were synchronized earlier today."}</p>}
           <ul className="queue" aria-labelledby="q-h">
             {[...d.items].reverse().map((a) => <QueueRow key={a.id} a={a} noSignal={noSignal} />)}
           </ul>
@@ -154,7 +164,7 @@ export function ActAs({ member, label }: { member: string; label: string }) {
 }
 
 /* ---------- one capture card ---------- */
-function Capture({ item, total, titleRef, add }: { item: ViewItem; total: number; titleRef: React.RefObject<HTMLHeadingElement | null>; add: (a: Parameters<typeof enqueue>[0]) => Promise<void> }) {
+function Capture({ item, total, titleRef, add, demo }: { item: ViewItem; total: number; titleRef: React.RefObject<HTMLHeadingElement | null>; add: (a: Parameters<typeof enqueue>[0]) => Promise<void>; demo: boolean }) {
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -176,14 +186,14 @@ function Capture({ item, total, titleRef, add }: { item: ViewItem; total: number
       {item.why && <p className="why">{item.why}</p>}
       <div className="acts">
         {item.type === "tick" && <button type="button" className="btn cap" disabled={busy} onClick={() => void run(() => add({ ...base, kind: "tick" }))}>Mark done</button>}
-        {item.type === "photo" && <PhotoActs label={item.label} busy={busy} onPhoto={photo} onSample={() => photo(new Blob([doorSvg(art)], { type: "image/svg+xml" }), true)} />}
+        {item.type === "photo" && <PhotoActs label={item.label} busy={busy} onPhoto={photo} onSample={demo ? () => photo(new Blob([doorSvg(art)], { type: "image/svg+xml" }), true) : null} />}
         {item.type === "note" && <>
           <div><label htmlFor="act-note">Note</label><textarea id="act-note" ref={field} maxLength={600} value={text} onChange={(e) => setText(e.target.value)} /></div>
           <button type="button" className="btn cap" disabled={busy} onClick={() => needText("Write a short note first.", (v) => add({ ...base, kind: "note", text: v }))}>Save note</button>
         </>}
         {item.type === "hand" && !followup && <>
-          <div><label htmlFor="act-name">Name of the person who received the keys</label><input type="text" id="act-name" ref={field} autoComplete="off" maxLength={80} value={text} onChange={(e) => setText(e.target.value)} /></div>
-          <button type="button" className="btn cap" disabled={busy} onClick={() => needText("Enter the name of the person who took the keys.", (v) => add({ ...base, kind: "handover", received_by: v }))}>Record handover</button>
+          <div><label htmlFor="act-name">{demo ? "Name of the person who received the keys" : "Name of the person who took the handover"}</label><input type="text" id="act-name" ref={field} autoComplete="off" maxLength={80} value={text} onChange={(e) => setText(e.target.value)} /></div>
+          <button type="button" className="btn cap" disabled={busy} onClick={() => needText(demo ? "Enter the name of the person who took the keys." : "Enter the name of the person who took the handover.", (v) => add({ ...base, kind: "handover", received_by: v }))}>Record handover</button>
           <button type="button" className="btn" disabled={busy} onClick={() => { setFollowup(true); setText(""); setErr(""); }}>Nobody to hand over to: raise a follow-up</button>
         </>}
         {item.type === "hand" && followup && <>
@@ -199,7 +209,7 @@ function Capture({ item, total, titleRef, add }: { item: ViewItem; total: number
 
 // Three ways in: the live camera, a file picker (which on a phone also offers the camera roll), and a sample drawing.
 // A denied or missing camera is said in words and the file picker takes focus.
-function PhotoActs({ label, busy, onPhoto, onSample }: { label: string; busy: boolean; onPhoto: (b: Blob) => unknown; onSample: () => unknown }) {
+function PhotoActs({ label, busy, onPhoto, onSample }: { label: string; busy: boolean; onPhoto: (b: Blob) => unknown; onSample: (() => unknown) | null }) {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [camErr, setCamErr] = useState("");
   const [live, setLive] = useState(false);   // the preview has a frame to capture
@@ -235,7 +245,8 @@ function PhotoActs({ label, busy, onPhoto, onSample }: { label: string; busy: bo
         <input type="file" ref={file} accept="image/*" disabled={busy} aria-label={`Choose a photo file for: ${label}`}
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onPhoto(f); }} />
       </label>
-      <button type="button" className="btn" disabled={busy} onClick={() => onSample()}>Use sample drawing (illustrative)</button>
+      {/* The sample offers a drawing so the journey works with no camera. A real job never does. */}
+      {onSample && <button type="button" className="btn" disabled={busy} onClick={() => onSample()}>Use sample drawing (illustrative)</button>}
     </>
   );
 }
@@ -328,6 +339,7 @@ function ReportGate({ job, items, queue, session, go, offline }: { job: JobView;
   const attached = new Set(job.items.map((i) => i.value?.photo_id).filter(Boolean));
   const photos = job.photos.filter((p) => attached.has(p.id));
   const canDraft = session.member.role !== "dispatcher";
+  const live = session.analysis_mode === "live";   // a pilot workspace: the draft is a real, paid model call or nothing
   const waitingFor = rj?.status === "queued" && rj.result ? (JSON.parse(rj.result) as { waiting_for?: string[] }).waiting_for ?? [] : [];
 
   const draft = async () => {
@@ -362,13 +374,14 @@ function ReportGate({ job, items, queue, session, go, offline }: { job: JobView;
         <p role="status">{waitingFor.length ? `Waiting for ${plural(waitingFor.length, "photo upload")}: ${waitingFor.join(", ")}. The report starts when every photo it refers to has arrived.` : "Drafting the report."}</p>
         <button type="button" className="btn" onClick={() => void cancel()}>Cancel this draft</button>
       </>}
-      {!blocked && !running && rj?.status === "failed" && <p role="alert">The last draft did not finish ({rj.error}). Nothing was written. You can try again.</p>}
+      {!blocked && !running && rj?.status === "failed" && <p role="alert" data-testid="draft-failed">{draftFailure(rj.error)} Nothing was written to the report.</p>}
 
       {!blocked && !running && job.report && <>
         <p>Revision {job.report.rev}: {job.report.status === "approved" ? "approved by the supervisor." : job.report.status === "superseded" ? "replaced by an edit, waiting for a new approval." : "draft, waiting for supervisor review."}
           {job.report.stale && " The checklist changed after it was written, so it must be drafted again."}</p>
         {job.report.returned != null && job.report.status === "draft" && <p className="flag">Sent back by the supervisor: {job.report.returned} Open the report and edit it, or draft it again.</p>}
-        {session.analysis_mode === "recorded" && <p className="recorded">{session.recorded_label}</p>}
+        {session.analysis_mode === "recorded" ? <p className="recorded">{session.recorded_label}</p>
+          : <p className="recorded" data-testid="live-label">Live draft, written by the model from this job's notes, checklist and photos. It is a draft until a supervisor approves it.</p>}
         <Link className="btn blue" to={`/report/${job.id}`}>Open the report</Link>
       </>}
 
@@ -378,7 +391,11 @@ function ReportGate({ job, items, queue, session, go, offline }: { job: JobView;
           <legend>Photos to include</legend>
           {photos.map((p) => <label key={p.id} className="ck"><input type="checkbox" checked={!skip.includes(p.id)} onChange={(e) => setSkip(e.target.checked ? skip.filter((x) => x !== p.id) : [...skip, p.id])} /><span><b>{p.id}</b> {p.label}{p.status !== "uploaded" && " (uploading)"}</span></label>)}
         </fieldset>
-        <button type="button" className="btn blue" disabled={busy || offline || !canDraft || catchingUp} onClick={() => void draft()}>{busy ? "Requesting the draft" : job.report ? "Draft the report again" : "Draft completion report"}</button>
+        {live && <p className="small" data-testid="live-state">{session.live.available
+          ? `Live draft: the notes, the checklist and up to four of the selected photos are sent to ${session.live.model}. This is a paid call, made once each time you press the button.`
+          : session.live.message}</p>}
+        <button type="button" className="btn blue" disabled={busy || offline || !canDraft || catchingUp || (live && !session.live.available)} onClick={() => void draft()}>
+          {busy ? "Requesting the draft" : live ? (job.report ? "Draft the report again with the live model" : "Draft the report with the live model") : job.report ? "Draft the report again" : "Draft completion report"}</button>
         {catchingUp && !offline && <p className="small" role="status">Confirming with the office what it has received. The report can be drafted in a moment.</p>}
         {offline && <p className="small">No signal: the report is drafted by the office, so this needs a connection.</p>}
         {!canDraft && <p className="small">A dispatcher can read the report but not draft it.</p>}

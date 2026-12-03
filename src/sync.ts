@@ -6,7 +6,6 @@ import { useSyncExternalStore } from "react";
 import { ApiError, api, net, newKey, setNoSignal, type Day, type JobView, type SyncResult } from "./api";
 import { kvGet, kvPut, queueAll, queuePut, wipeDevice } from "./idb";
 
-export const JOB_ID = "FP-2262";
 export type QState = "device" | "syncing" | "synced" | "failed" | "conflict";
 export type QKind = "tick" | "photo" | "note" | "handover" | "followup";
 export type QItem = {
@@ -65,11 +64,13 @@ async function loadDevice() {
   await syncNow();
 }
 
+// Loads the day, then the job this person works on (the server says which). A workspace with no work order yet has none.
 export async function refresh(): Promise<void> {
   try {
-    const [j, day] = await Promise.all([api<{ job: JobView }>(`/api/work-orders/${JOB_ID}`), api<Day>("/api/work-orders")]);
-    set({ job: j.job, day, loadError: null });
-    await Promise.all([kvPut("job", j.job), kvPut("day", day)]).catch(() => undefined);
+    const day = await api<Day>("/api/work-orders");
+    const job = day.current ? (await api<{ job: JobView }>(`/api/work-orders/${day.current}`)).job : null;
+    set({ job, day, loadError: null });
+    await Promise.all([kvPut("job", job), kvPut("day", day)]).catch(() => undefined);
   } catch (e) {
     if ((e as ApiError).code !== "offline") set({ loadError: (e as ApiError).message });
   }
@@ -79,7 +80,7 @@ export async function enqueue(a: { item_n: number; kind: QKind; label: string; t
   const base = snap.job?.items.find((i) => i.n === a.item_n)?.version ?? 1;
   // Sample only: the second photo from this phone is first sent with an out-of-date upload link, to show the refresh.
   const demoExpired = demo && a.kind === "photo" && snap.items.filter((i) => i.kind === "photo").length === 1;
-  const item = await save({ ...a, id: newKey(), at: Date.now(), job_id: JOB_ID, base_version: base, state: "device", acked: false, tries: 0, demoExpired });
+  const item = await save({ ...a, id: newKey(), at: Date.now(), job_id: snap.job!.id, base_version: base, state: "device", acked: false, tries: 0, demoExpired });
   void drain();
   return item;
 }

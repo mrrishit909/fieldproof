@@ -108,6 +108,21 @@ export async function listOrders(db: Sql, ws: string) {
   return rows as (typeof rows[number] & { live?: boolean; office_actions?: number })[];
 }
 
+// One work order with its checklist, numbered after the workspace's last one. Returns null if the number was taken
+// by a request made at the same moment (the caller answers 409 and nothing is half-written).
+export async function createOrder(db: Sql, ws: string, o: { task: string; site: string; contact?: string; technician_id: string; start_min?: number; items: { label: string; type: string; safety: boolean }[] }): Promise<string | null> {
+  const last = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM work_orders WHERE workspace_id = ?", ws);
+  const id = `FP-${1001 + (last?.n ?? 0)}`, d = new Date();
+  const start = o.start_min ?? d.getUTCHours() * 60 + d.getUTCMinutes();
+  const made = await db.run("INSERT OR IGNORE INTO work_orders (workspace_id, id, technician_id, task, site, contact, start_min, end_min, status) VALUES (?,?,?,?,?,?,?,?, 'On site')",
+    ws, id, o.technician_id, o.task, o.site, o.contact || null, start, Math.min(start + 90, 1439));
+  if (made !== 1) return null;
+  await db.run(`INSERT INTO work_items (workspace_id, job_id, n, type, label, state, safety)
+    SELECT ?1, ?2, key + 1, json_extract(value, '$.type'), json_extract(value, '$.label'), 'todo', json_extract(value, '$.safety') FROM json_each(?3)`,
+    ws, id, JSON.stringify(o.items.map((i) => ({ ...i, safety: i.safety ? 1 : 0 }))));
+  return id;
+}
+
 /* ---------- device sync ---------- */
 
 const Key = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);

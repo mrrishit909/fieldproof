@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { ApiError, api, useApi, type SessionInfo } from "./api";
 import { Landing } from "./Landing";
+import { Login, NewOrder } from "./Pilot";
 import { Pricing } from "./Pricing";
 import { Work } from "./Work";
 import { CustomerCopy, Report } from "./Report";
@@ -28,15 +29,18 @@ const AppCtx = createContext<Ctx>(null as never);
 export const useApp = () => useContext(AppCtx);
 
 const cached = (): SessionInfo | null => { try { return JSON.parse(localStorage.getItem("fp.session") ?? "null") as SessionInfo | null; } catch { return null; } };
-const REPORT_PATH = "/report/FP-2262";
-const NAV = [["/", "Sample"], ["/work", "Workspace"], [REPORT_PATH, "Report"], ["/pricing", "Pricing"]] as const;
-const TITLES: Record<string, string> = { "/": "FieldProof: finish the job before you leave the site", "/work": "Today's jobs and dispatch · FieldProof", "/pricing": "Pricing (planned, not on sale) · FieldProof", [REPORT_PATH]: "Completion report FP-2262 · FieldProof" };
+const NAV = [["/", "Sample"], ["/work", "Workspace"], ["/report", "Report"], ["/pricing", "Pricing"]] as const;
+const TITLES: Record<string, string> = { "/": "FieldProof: finish the job before you leave the site", "/work": "Today's jobs and dispatch · FieldProof", "/pricing": "Pricing (planned, not on sale) · FieldProof",
+  "/report": "Completion report · FieldProof", "/login": "Pilot sign-in · FieldProof", "/orders/new": "New work order · FieldProof" };
+// /report opens the current job's report; /report/FP-1234 opens one by number.
+const reportId = (path: string) => /^\/report\/(FP-\d{1,6})$/.exec(path)?.[1] ?? null;
 
 function App() {
   const url = useUrl(), path = url.pathname;
   const isCustomer = path.startsWith("/r/");
   // The marketing pages and the customer copy ask nothing about a session: a first visit makes no failed request.
   const s = useApi<SessionInfo>(isCustomer || path === "/" || path === "/pricing" ? null : "/api/session");
+  const pilot = s.data?.workspace.kind === "pilot";
   const [live, setLive] = useState("");
   const [busy, setBusy] = useState(false);
   const [topMsg, setTopMsg] = useState("");
@@ -74,10 +78,17 @@ function App() {
       .finally(() => { navigate("/work", true); void s.reload(); });
   }, [join]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const known = path in TITLES || isCustomer;
+  const known = path in TITLES || isCustomer || !!reportId(path);
+  // Sign-out from the footer (supervisor or dispatcher). A technician signs out on the phone screen, which guards unsent work.
+  const signOut = async () => {
+    setBusy(true);
+    await clearDevice();
+    try { await api("/api/session/end", "POST"); } catch { /* the cookie expires on its own */ }
+    location.assign("/login");
+  };
   const first = useRef(true);
   useEffect(() => {
-    document.title = TITLES[path] ?? (isCustomer ? "Your completion report · FieldProof" : "Page not found · FieldProof");
+    document.title = TITLES[path] ?? (isCustomer ? "Your completion report · FieldProof" : reportId(path) ? `Completion report ${reportId(path)} · FieldProof` : "Page not found · FieldProof");
     if (first.current) { first.current = false; return; }
     scrollTo(0, 0);
     document.querySelector<HTMLElement>("main h1")?.focus();
@@ -91,7 +102,7 @@ function App() {
         <div className="in">
           {isCustomer ? <span className="brand">FIELD<i>PROOF</i></span> : <Link className="brand" to="/">FIELD<i>PROOF</i></Link>}
           {!isCustomer && <nav aria-label="Main">
-            {NAV.map(([to, label]) => <Link key={to} to={to} className={to === "/" ? "wide" : undefined} aria-current={path === to ? "page" : undefined}>{label}</Link>)}
+            {NAV.map(([to, label]) => <Link key={to} to={to} className={to === "/" ? "wide" : undefined} aria-current={path === to || (to === "/report" && !!reportId(path)) ? "page" : undefined}>{label}</Link>)}
           </nav>}
         </div>
       </header>
@@ -99,15 +110,19 @@ function App() {
         {path === "/" ? <Landing />
           : path === "/work" ? <Work />
           : path === "/pricing" ? <Pricing />
-          : path === REPORT_PATH ? <Report id="FP-2262" />
+          : path === "/report" || reportId(path) ? <Report id={reportId(path)} />
+          : path === "/login" ? <Login />
+          : path === "/orders/new" ? <NewOrder />
           : isCustomer ? <CustomerCopy token={path.slice(3)} />
           : <NotFound />}
       </main>
       {!isCustomer && (
         <footer className="foot">
           <div className="in">
-            <p><b>Everything here is fictional.</b> The people, sites and jobs are invented, and the pictures are illustrative drawings, not photographs. No customer has used FieldProof yet.</p>
-            {session && known && (
+            {pilot ? <p data-testid="pilot-foot"><b>Pilot workspace: {session!.workspace.name}.</b> Signed in as {session!.member.display_name}, {session!.member.role}. This is your own data, not the sample.
+              {session!.member.role !== "technician" && <> <button className="btn sm" disabled={busy} onClick={() => void signOut()}>Sign out</button></>}</p>
+              : <p><b>Everything here is fictional.</b> The people, sites and jobs are invented, and the pictures are illustrative drawings, not photographs. No customer has used FieldProof yet. <a href="/login">Pilot sign-in</a></p>}
+            {session && known && !pilot && (
               <div className="sample" role="group" aria-label="Sample controls">
                 <label htmlFor="actor">Acting as</label>
                 <select id="actor" value={session.member.id} disabled={busy || offline} onChange={(e) => void actAs(e.target.value)}>
@@ -146,6 +161,7 @@ export function Gate({ children, title = "Open the sample job" }: { children: Re
       </button>
       {offline && <button className="btn" onClick={() => void reload()}>Try again</button>}
       <p className="err" role="alert">{msg}</p>
+      <p className="small">In a pilot? <a href="/login">Sign in with your invite code</a>.</p>
     </div>
   );
 }
