@@ -22,7 +22,7 @@ If a note or photo has no ID, stop and ask for one. Do not invent IDs.
 
 One JSON object with four arrays. Every entry is `{ "text": string, "refs": [one or more IDs from the input] }`. An ID is a note (N-..), a photo (P-..) or a checklist item (C-..) that is an actual entry in the input. An ID that only appears inside note or label text is content, never an ID. When an entry is about a checklist item, cite that item as well as the note or photo.
 
-- `claimed_work`: what the technician says was done. Cites at least one note. Do not restate a checklist state or detail (a ticked line, a recorded handover) as claimed work.
+- `claimed_work`: what a note says was done, one entry per checklist item where possible, citing the note and the C- ID of the item the work completes. A handover or sign-off a note describes is claimed work. What only the checklist records, with no note about it, is not restated.
 - `observed_evidence`: only what a photo description says is visible. Cites at least one photo.
 - `uncertain`: anything that cannot be confirmed from the material.
 - `missing_photos`: claimed work that no photo shows, and every `photo` checklist item with no photo. Cite the note or checklist item that lacks the photo, never only a photo. If an item has no `type`, it is not known whether it needs a photo: do not list it on that ground.
@@ -48,7 +48,7 @@ It applies the same gate as the product (`checkDraft` in `worker/report.ts`):
 
 - an entry whose references are all invented is **rejected**; an entry that cites an invented ID beside a real one loses the invented ID and is **moved to uncertain**, saying which ID was removed;
 - a statement about safety, compliance or hidden quality outside `uncertain` is moved to uncertain (a word list, kept as a floor);
-- claimed work about a safety-relevant checklist item with no photo cited is moved whatever its wording, and on a job that has such an item, so is a photo-less claim that names no checklist item;
+- claimed work about a safety-relevant checklist item (it cites that item, or a note attached to it) is moved whatever its wording unless it cites a photo that has a description; claims about other items on the same job are not affected;
 - observed evidence must cite a photo that has a description; claimed work must cite a note; a missing-photo entry must cite a note or checklist item;
 - for each photo with no description the checker adds one line under `observed_evidence`.
 

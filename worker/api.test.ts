@@ -259,7 +259,7 @@ describe("report", () => {
     await w.upload(s.cookie, "P-03");                    // the last upload starts the job
     const done = (await w.call("GET", "/api/jobs/report-key-1", s.cookie)).json.job;
     expect(done.status).toBe("reviewable");
-    expect(JSON.parse(done.result)).toMatchObject({ rev: 1, rejected: 1, moved_to_uncertain: 2, model: "recorded-fixture", prompt_version: "report-v4" });
+    expect(JSON.parse(done.result)).toMatchObject({ rev: 1, rejected: 1, moved_to_uncertain: 2, model: "recorded-fixture", prompt_version: "report-v5" });
     // The same key again returns the same job and writes no second revision.
     expect((await w.draft(s.cookie)).json).toMatchObject({ reused: true, job: { status: "reviewable" } });
     expect(await w.revs(s.cookie)).toHaveLength(1);
