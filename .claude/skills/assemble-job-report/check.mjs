@@ -25,15 +25,14 @@ export function check(input, draft) {
     const all = [...new Set(e.refs)], refs = all.filter((r) => notes.has(r) || photos.has(r) || items.has(r)), unknown = all.filter((r) => !refs.includes(r));
     const which = `${unknown.join(", ")}, which ${unknown.length === 1 ? "is" : "are"} not a note, selected photo or checklist item on this job`;
     if (!refs.length) { rejected.push({ section, text: e.text, refs: all, reason: `Cites ${which}.` }); continue; }
-    const hasPhoto = refs.some((r) => photos.has(r)), hasNote = refs.some((r) => notes.has(r)), hasItem = refs.some((r) => items.has(r));
+    const hasPhoto = refs.some((r) => photos.has(r)), hasNote = refs.some((r) => notes.has(r)), hasItem = refs.some((r) => items.has(r)), seenPhoto = refs.some((r) => shown.has(r));
     const flag = unknown.length ? `Also cited ${which}. That reference was removed, so this is held as uncertain.`
       : section === "uncertain" ? null
       : section === "missing" ? (hasNote || hasItem ? null : "A missing-photo entry must cite the note or checklist item that lacks a photo, not only a photo.")
       : CERTIFIES.test(e.text) ? "A photo or note cannot certify hidden repair quality or safety."
-      : section === "claimed" && !hasPhoto && refs.some((r) => safety.has(r)) ? "This concerns a safety-relevant checklist item and rests on a note alone. It needs a photo or an inspection before it can be stated as done."
-      : section === "claimed" && !hasPhoto && !hasItem && safety.size > 0 ? "This job has a safety-relevant checklist item, and this claim neither names the checklist item it is about nor cites a photo. Until it does, it is held as uncertain."
+      : section === "claimed" && !seenPhoto && refs.some((r) => safety.has(r)) ? "This concerns a safety-relevant checklist item and rests on a note alone. It needs a photo the report writer was shown, or an inspection, before it can be stated as done."
       : section === "observed" && !hasPhoto ? "No photo is cited, so this is not visual evidence."
-      : section === "observed" && !refs.some((r) => shown.has(r)) ? "The report writer was not shown the photo cited here, so this is not something it saw."
+      : section === "observed" && !seenPhoto ? "The report writer was not shown the photo cited here, so this is not something it saw."
       : section === "claimed" && !hasNote ? "No technician note is cited for this claim."
       : null;
     if (flag) { moved++; sections.uncertain.push({ text: e.text, refs, flag }); }

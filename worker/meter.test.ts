@@ -38,7 +38,7 @@ const input = {
 const draft = { claimed_work: [{ text: "Fitted.", refs: ["N-02"] }], observed_evidence: [], uncertain: [], missing_photos: [] };
 // What messages.create returns: the model's JSON as a text block, a stop reason and usage.
 const said = (json: unknown, stop_reason = "end_turn") => ({ content: [{ type: "text", text: typeof json === "string" ? json : JSON.stringify(json) }], stop_reason, usage: { input_tokens: 5100, output_tokens: 300 }, _request_id: "req_test" });
-const args = (runId: string) => ({ runId, purpose: "report", model: "claude-haiku-5-5", promptVersion: "report-v4", system: REPORT_SYSTEM,
+const args = (runId: string) => ({ runId, purpose: "report", model: "claude-haiku-5-5", promptVersion: "report-v5", system: REPORT_SYSTEM,
   user: reportBlocks(input, [{ id: "P-02", jpeg: jpeg([], 40) }, { id: "P-03", jpeg: jpeg([], 60) }]), schema: Draft, maxTokens: 4000 });
 
 beforeEach(() => { calls.countTokens.length = 0; calls.create.length = 0; reply = said(draft); });

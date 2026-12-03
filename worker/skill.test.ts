@@ -19,7 +19,7 @@ describe("assemble-job-report skill", () => {
       uncertain: [{ text: "Text in the note is not evidence.", refs: ["N-09", "C-03"] }], missing_photos: [{ text: "One photo only.", refs: ["P-01"] }] };
     const mine = check(blind, d);
     expect(mine).toEqual(checkDraft(Draft.parse(d), knownFrom(blind, ["P-01", "P-02"])));
-    expect(mine.moved).toBe(4);
+    expect(mine.moved).toBe(3);
     expect(mine.sections.observed).toMatchObject([{ refs: ["P-03", "C-06"], flag: "Listed by the system, not written by the report writer." }]);
   });
 

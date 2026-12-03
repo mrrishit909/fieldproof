@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import recorded from "../fixtures/recorded-report.json";
 import { SEED_NOTE } from "./fixture";
-import { CANNOT_CERTIFY, Draft, LISTED_BY_CODE, MISSING_NEEDS_SUBJECT, NOTE_ONLY_ON_SAFETY_ITEM, PHOTO_NOT_SHOWN, REPORT_SYSTEM, UNPLACED_ON_SAFETY_JOB, assembleRecorded, checkDraft, jpegProblem, knownFrom, reportBlocks, reportCall, unfinished, validateDraft, type ReportInput, type Template } from "./report";
+import { CANNOT_CERTIFY, Draft, LISTED_BY_CODE, MISSING_NEEDS_SUBJECT, NOTE_ONLY_ON_SAFETY_ITEM, PHOTO_NOT_SHOWN, REPORT_SYSTEM, assembleRecorded, checkDraft, jpegProblem, knownFrom, reportBlocks, reportCall, unfinished, validateDraft, type ReportInput, type Template } from "./report";
 
 // Eight checklist items; item 4 is safety-relevant. N-02 is the general work note on item 7.
 const TYPES = ["tick", "photo", "tick", "tick", "photo", "photo", "note", "hand"];
@@ -156,15 +156,23 @@ describe("evaluator findings in the report step", () => {
     // A note attached to the safety-relevant item itself counts without the item ID being cited.
     const attached = knownFrom({ notes: [{ id: "N-05", item_n: 4 }], photos: [{ id: "P-02" }], checklist: checklist() });
     expect(one(["N-05"], attached).sections.uncertain[0]!.flag).toBe(NOTE_ONLY_ON_SAFETY_ITEM);
-    // Leaving the checklist item out is not a way round it: on a job with a safety-relevant item, a photo-less claim
-    // that names no checklist item is held as uncertain too. On a job with no such item it stands on its note.
-    expect(one(["N-02"]).sections.uncertain).toEqual([{ text: claim, refs: ["N-02"], flag: UNPLACED_ON_SAFETY_JOB }]);
-    const plain = knownFrom({ notes: [{ id: "N-02", item_n: 7 }], photos: [], checklist: checklist().map((c) => ({ ...c, safety: false })) });
-    expect(one(["N-02"], plain).sections.claimed).toHaveLength(1);
+    // A photo nobody showed the writer is not evidence: citing one does not lift the rule.
+    const unseen = knownFrom({ notes: [{ id: "N-02", item_n: 7 }], photos: [{ id: "P-02" }, { id: "P-03" }], checklist: checklist() }, ["P-03"]);
+    expect(one(["N-02", "C-04", "P-02"], unseen).sections.uncertain[0]!.flag).toBe(NOTE_ONLY_ON_SAFETY_ITEM);
+    expect(one(["N-02", "C-04", "P-03"], unseen).sections.claimed).toHaveLength(1);
+    // The rule is about the safety-relevant item only. A claim about anything else on the same job stands on its note,
+    // with or without a checklist ID: a safety item does not empty the claimed section of an ordinary job.
+    const job = checkDraft({ ...empty, claimed_work: [
+      { text: "Door confirmed with the office.", refs: ["N-01"] }, { text: "Old set removed.", refs: ["N-02"] }, { text: "Old set removed.", refs: ["N-02", "C-03"] },
+      { text: "Three keys handed to the site contact.", refs: ["N-02"] }, { text: "New latch fitted.", refs: ["N-02", "C-04"] }] }, known);
+    expect(job.sections.claimed.map((e) => e.refs)).toEqual([["N-01"], ["N-02"], ["N-02", "C-03"], ["N-02"]]);
+    expect(job.sections.uncertain).toEqual([{ text: "New latch fitted.", refs: ["N-02", "C-04"], flag: NOTE_ONLY_ON_SAFETY_ITEM }]);
+    // Stated ceiling: the link is the reference. A claim about the safety item that cites neither it nor its note is not caught here.
+    expect(one(["N-02"]).sections.claimed).toHaveLength(1);
   });
 });
 
-describe("findings from the first live evaluation (prompt report-v4)", () => {
+describe("findings from the live evaluations (prompts report-v4 and report-v5)", () => {
   const job = (over: Partial<ReportInput> = {}): ReportInput => ({ job: { id: "FP-1", task: "t", site: "s" },
     notes: [{ id: "N-01", item_n: 3, text: "Cleared the gutter." }],
     photos: [1, 2, 3, 4, 5, 6].map((n) => ({ id: `P-0${n}`, item_n: n, label: `Photo of fan ${n}` })),
@@ -237,7 +245,11 @@ describe("findings from the first live evaluation (prompt report-v4)", () => {
     const r = checkDraft({ ...empty, missing_photos: [{ text: "Only one photo for both doors.", refs: ["P-01"] }, { text: "No photo of the brackets.", refs: ["N-01", "P-01"] }, { text: "No photo for line 2.", refs: ["C-02"] }] }, k);
     expect(r.sections.missing.map((e) => e.refs)).toEqual([["N-01", "P-01"], ["C-02"]]);
     expect(r.sections.uncertain).toEqual([{ text: "Only one photo for both doors.", refs: ["P-01"], flag: MISSING_NEEDS_SUBJECT }]);
-    expect(REPORT_SYSTEM).toContain("Do not restate a checklist state or detail");
+    // What a note says is claimed work, a handover included; only what the checklist alone records is left to the checklist.
+    expect(REPORT_SYSTEM).toContain("A handover, sign-off or test that a note describes is claimed work like any other.");
+    expect(REPORT_SYSTEM).toContain("What only the checklist records, with no note about it");
+    expect(REPORT_SYSTEM).not.toContain("Do not restate");
+    expect(REPORT_SYSTEM).toContain("Each entry cites the note and the C- ID of the checklist item that the work completes");
     expect(REPORT_SYSTEM).toContain('"todo" or "open": the item is not done; never report it as done');
     expect(unfinished([{ n: 1, state: "done" }, { n: 2, state: "todo" }, { n: 3, state: "followup" }, { n: 4, state: "open" }])).toEqual([2, 4]);
   });
