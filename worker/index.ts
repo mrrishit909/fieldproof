@@ -5,10 +5,11 @@ import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { d1, newId, readSession, sha256Hex, signSession, type Session } from "./lib";
-import { Mutation, RECORDED_LABEL, addRevision, applyMutation, getJob, jobView, kickWaitingJobs, listOrders, listRevisions, readPhoto, reconcile, runJob, seedDemo, storePhoto, wipeWorkspace, type Role, type Sql } from "./domain";
+import { DEFAULT_MODEL, Mutation, RECORDED_LABEL, addRevision, createOrder, applyMutation, getJob, jobView, kickWaitingJobs, listOrders, listRevisions, readPhoto, reconcile, runJob, seedDemo, storePhoto, wipeWorkspace, type Role, type Sql } from "./domain";
 import { ACTORS, DAY_END_MIN, DAY_START_MIN, SAMPLE_NOW_MIN } from "./fixture";
 import { MAX_PHOTO_BYTES, PROMPT_VERSION, ReportInputBody, SectionsBody, checkDraft, jpegProblem, knownFrom, reportCall, sectionsToDraft, unfinished, validateDraft } from "./report";
-import { PaidCallRefused, meteredClaude } from "./meter";
+import { PaidCallRefused, meteredClaude, pricesStale } from "./meter";
+import { LIVE_OFF } from "./messages";
 
 type Env = { ADMIN_TOKEN?: string; DB: D1Database; ASSETS: { fetch(req: Request | URL | string): Promise<Response> }; SESSION_SECRET?: string; ANTHROPIC_API_KEY?: string; CLAUDE_MODEL?: string };
 type Who = Omit<Session, "role"> & { role: Role; name: string; db: Sql };
@@ -17,10 +18,12 @@ type C = Context<App>;
 
 const COOKIE = "fp_session";
 const DEMO_TTL_MS = 24 * 3600 * 1000;
+const PILOT_TTL_MS = 14 * 24 * 3600 * 1000;   // a pilot member signs in again after two weeks
+const MAX_PILOT_ORDERS = 50;                   // work orders one pilot workspace may hold
 const MAX_DEMO_WORKSPACES = 400;   // refuse new demos beyond this until old ones expire
 const MAX_BODY = 16 * 1024;
 const UPLOAD_TOKEN_MS = 5 * 60 * 1000;
-const APP_ROUTES = /^\/(|pricing|work|report\/FP-\d{1,6}|r\/[A-Za-z0-9_-]{20,64})$/;
+const APP_ROUTES = /^\/(|pricing|login|orders\/new|report|work|report\/FP-\d{1,6}|r\/[A-Za-z0-9_-]{20,64})$/;
 const HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY" };
 
 type Status = 400 | 401 | 402 | 403 | 404 | 409 | 410 | 413 | 422 | 429 | 500 | 503;
@@ -38,11 +41,20 @@ const Key = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 
 // The cookie carries workspace and member only. The role in it is a least-privilege placeholder:
 // the real role is read from the members table on every request.
-const sessionFor = (ws: string, member: string, exp: number): Session => ({ ws, member, role: "reader", kind: "demo", exp });
+const sessionFor = (ws: string, member: string, exp: number, kind: Session["kind"] = "demo"): Session => ({ ws, member, role: "reader", kind, exp });
 async function startSession(c: C, s: Session) {
   setCookie(c, COOKIE, await signSession(c.env.SESSION_SECRET!, s), {
     httpOnly: true, sameSite: "Lax", path: "/", maxAge: Math.floor((s.exp - Date.now()) / 1000), secure: new URL(c.req.url).protocol === "https:" });
 }
+// Fixed-window rate limit. Returns false once the key has been used more than max times in the window.
+async function allow(db: Sql, key: string, max: number, windowSec: number): Promise<boolean> {
+  const t = Math.floor(Date.now() / 1000);
+  await db.run(`INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET
+    count = CASE WHEN window_start + ?3 <= ?2 THEN 1 ELSE count + 1 END, window_start = CASE WHEN window_start + ?3 <= ?2 THEN ?2 ELSE window_start END`, key, t, windowSec);
+  return ((await db.first<{ count: number }>("SELECT count FROM rate_limits WHERE key = ?", key))?.count ?? 0) <= max;
+}
+// Compares every character whatever the inputs are, so the time taken does not say where two strings differ.
+const sameText = (a: string, b: string) => { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0); return d === 0; };
 const randomToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 // Jobs run after the response where the runtime allows it; tests have no execution context and run them inline.
 async function background(c: C, work: Promise<unknown>) {
@@ -101,6 +113,27 @@ app.post("/api/demo/join", async (c) => {
   await startSession(c, sessionFor(w.id, "t0", Date.parse(w.expires_at)));
   await audit({ db, ws: w.id, member: "t0" }, "demo.join", w.id);
   return c.json({ workspace_id: w.id }, 201);
+});
+
+/* ---------- pilot sign-in: workspace ID plus invite code ---------- */
+
+// Pilot workspaces are created by the operator (scripts/create-pilot.mjs). There is no sign-up and no password reset.
+// The failure message is the same whether the workspace does not exist, is not a pilot, or the code is wrong.
+app.post("/api/login", async (c) => {
+  const b = await body(c, z.object({ workspace_id: z.string().trim().min(1).max(64), invite_code: z.string().trim().min(8).max(128) }));
+  if (!b.ok) return b.res;
+  const db = d1(c.env.DB);
+  const from = (await sha256Hex(`${c.env.SESSION_SECRET}|login|${c.req.header("CF-Connecting-IP") ?? "unknown"}`)).slice(0, 24);
+  if (!(await allow(db, `login:${from}:${b.data.workspace_id}`, 5, 900))) return fail(c, 429, "rate_limited", "Too many sign-in attempts. Wait 15 minutes and try again.");
+  const members = await db.all<{ id: string; display_name: string; role: Role; invite_hash: string }>(
+    "SELECT m.id, m.display_name, m.role, m.invite_hash FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.workspace_id = ? AND w.kind = 'pilot' AND m.invite_hash IS NOT NULL", b.data.workspace_id);
+  const given = await sha256Hex(b.data.invite_code);
+  let m: (typeof members)[number] | undefined;
+  for (const x of members) if (sameText(x.invite_hash, given)) m = x;   // every row is compared: no early exit
+  if (!m) return fail(c, 401, "bad_login", "That workspace and invite code do not match.");
+  await startSession(c, sessionFor(b.data.workspace_id, m.id, Date.now() + PILOT_TTL_MS, "pilot"));
+  await audit({ db, ws: b.data.workspace_id, member: m.id }, "auth.login", m.id);
+  return c.json({ workspace_id: b.data.workspace_id, member: { id: m.id, display_name: m.display_name, role: m.role } });
 });
 
 /* ---------- pilot interest: write-only, stored privately ---------- */
@@ -222,7 +255,7 @@ app.post("/api/admin/eval", async (c) => {
 
 /* ---------- session gate ---------- */
 
-const OPEN = /^\/api\/(demo\/(start|join)|public\/|pilot-interest$|admin\/)/;
+const OPEN = /^\/api\/(demo\/(start|join)|login$|public\/|pilot-interest$|admin\/)/;
 app.use("/api/*", async (c, next) => {
   if (OPEN.test(c.req.path)) return next();
   const s = await readSession(c.env.SESSION_SECRET!, getCookie(c, COOKIE));
@@ -236,7 +269,20 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
-const mode = (c: C) => (c.var.s.kind === "pilot" && c.env.ANTHROPIC_API_KEY ? "live" : "recorded");
+// A pilot workspace drafts live or not at all: it never falls back to the recorded example. The sample is always recorded.
+const mode = (c: C) => (c.var.s.kind === "pilot" ? "live" : "recorded");
+// Whether a live draft can be requested now, and if not, the one reason. Checked again by the meter when the call is made.
+async function liveState(c: C): Promise<{ available: boolean; reason: string | null; message: string | null; model: string | null }> {
+  const off = (reason: string) => ({ available: false, reason, message: LIVE_OFF[reason]!, model: null });
+  if (c.var.s.kind !== "pilot") return off("demo");
+  if (!c.env.ANTHROPIC_API_KEY) return off("no_key");
+  if (pricesStale()) return off("stale_prices");
+  const b = await c.var.s.db.first<{ cap_nano: number; settled_nano: number; reserved_nano: number; kill: number }>("SELECT cap_nano, settled_nano, reserved_nano, kill FROM budget WHERE id = 1").catch(() => null);
+  if (!b) return off("ledger_unavailable");
+  if (b.kill) return off("kill_switch");
+  if (b.settled_nano + b.reserved_nano >= b.cap_nano) return off("cap_reached");
+  return { available: true, reason: null, message: null, model: c.env.CLAUDE_MODEL ?? DEFAULT_MODEL };
+}
 const denied = (c: C, needs: string) => fail(c, 403, "forbidden", `${c.var.s.name} is signed in as ${c.var.s.role}. Only ${needs} can do this.`);
 const isCrew = (s: Who) => s.role === "technician" || s.role === "supervisor";
 
@@ -276,15 +322,45 @@ app.post("/api/session/end", (c) => { deleteCookie(c, COOKIE, { path: "/" }); re
 
 app.get("/api/session", async (c) => {
   const s = c.var.s;
-  const members = (await s.db.all<{ id: string; display_name: string; role: Role }>("SELECT id, display_name, role FROM members WHERE workspace_id = ?", s.ws))
-    .filter((m) => ACTORS.includes(m.id)).sort((a, b) => ACTORS.indexOf(a.id) - ACTORS.indexOf(b.id));
+  const all = await s.db.all<{ id: string; display_name: string; role: Role }>("SELECT id, display_name, role FROM members WHERE workspace_id = ? ORDER BY id", s.ws);
+  // The sample lets a visitor act as three of its people. A pilot lists its real members, so a work order can be assigned.
+  const members = s.kind === "demo" ? all.filter((m) => ACTORS.includes(m.id)).sort((a, b) => ACTORS.indexOf(a.id) - ACTORS.indexOf(b.id)) : all;
   const w = await s.db.first<{ name: string; expires_at: string | null }>("SELECT name, expires_at FROM workspaces WHERE id = ?", s.ws);
   return c.json({ workspace: { id: s.ws, kind: s.kind, name: w?.name, expires_at: w?.expires_at }, member: { id: s.member, display_name: s.name, role: s.role },
-    members, analysis_mode: mode(c), recorded_label: RECORDED_LABEL });
+    members, analysis_mode: mode(c), live: await liveState(c), recorded_label: RECORDED_LABEL });
 });
 
-app.get("/api/work-orders", async (c) =>
-  c.json({ day: { start_min: DAY_START_MIN, end_min: DAY_END_MIN, now_min: SAMPLE_NOW_MIN }, orders: await listOrders(c.var.s.db, c.var.s.ws) }));
+// `current` is the job the technician screen and the report link open: the newest work order that has a checklist
+// (for a technician, the newest one assigned to them). The sample's day is a fixed fictional date; a pilot's is today.
+app.get("/api/work-orders", async (c) => {
+  const s = c.var.s, orders = await listOrders(s.db, s.ws);
+  const mine = orders.filter((o) => o.live && (s.role !== "technician" || o.technician_id === s.member));
+  return c.json({ day: { start_min: DAY_START_MIN, end_min: DAY_END_MIN, now_min: s.kind === "demo" ? SAMPLE_NOW_MIN : null, sample: s.kind === "demo" },
+    orders, current: mine.map((o) => o.id).sort().at(-1) ?? null });
+});
+
+// A pilot's own input: one work order with its checklist. Supervisor or dispatcher, pilot workspaces only, so the
+// public sample cannot be changed by a visitor. Every field is length-capped and the checklist is at most 20 lines.
+const NewOrder = z.object({
+  task: z.string().trim().min(3).max(120), site: z.string().trim().min(3).max(160), contact: z.string().trim().max(80).optional(),
+  technician_id: z.string().max(64), start_min: z.number().int().min(0).max(1439).optional(),
+  items: z.array(z.object({ label: z.string().trim().min(2).max(120), type: z.enum(["tick", "photo", "note", "hand"]), safety: z.boolean().default(false) })).min(1).max(20),
+});
+app.post("/api/work-orders", async (c) => {
+  const s = c.var.s;
+  if (s.kind !== "pilot") return fail(c, 403, "not_pilot", "Work orders can be created in a pilot workspace only. The sample's day is fixed.");
+  if (s.role === "technician") return denied(c, "a supervisor or dispatcher");
+  const b = await body(c, NewOrder);
+  if (!b.ok) return b.res;
+  const tech = await s.db.first<{ role: Role }>("SELECT role FROM members WHERE workspace_id = ? AND id = ?", s.ws, b.data.technician_id);
+  if (tech?.role !== "technician") return fail(c, 422, "unknown_technician", "Choose a technician who is a member of this workspace.");
+  const n = await s.db.first<{ n: number }>("SELECT COUNT(*) AS n FROM work_orders WHERE workspace_id = ?", s.ws);
+  if ((n?.n ?? 0) >= MAX_PILOT_ORDERS) return fail(c, 422, "limit_reached", `A pilot workspace holds at most ${MAX_PILOT_ORDERS} work orders. Ask the operator to clear old ones.`);
+  const id = await createOrder(s.db, s.ws, b.data);
+  if (!id) return fail(c, 409, "version_conflict", "Another work order was created at the same moment. Try again.");
+  await audit(s, "order.create", id, { technician_id: b.data.technician_id, items: b.data.items.length });
+  return c.json({ job: await jobView(s.db, s.ws, id) }, 201);
+});
 
 app.get("/api/work-orders/:id", async (c) => {
   const v = await jobView(c.var.s.db, c.var.s.ws, c.req.param("id"));
@@ -394,6 +470,8 @@ app.post("/api/work-orders/:id/report", async (c) => {
   const unknown = b.data.photo_ids.filter((p) => !v.photos.some((x) => x.id === p));
   if (unknown.length) return fail(c, 422, "unknown_photo", `${unknown.join(", ")} is not a photo on this job.`);
   const t = now(), m = mode(c);
+  // A pilot draft is a paid call. If it cannot be made, say why now and create no job: nothing recorded stands in for it.
+  if (m === "live") { const live = await liveState(c); if (!live.available) return fail(c, 503, "live_unavailable", live.message!, { reason: live.reason }); }
   await s.db.run("INSERT OR IGNORE INTO jobs (workspace_id, id, kind, status, input, mode, created_at, updated_at) VALUES (?, ?, 'report', 'queued', ?, ?, ?, ?)",
     s.ws, b.data.idempotency_key, JSON.stringify({ job_id: id, photo_ids: b.data.photo_ids, by: s.member }), m, t, t);
   await audit(s, "job.create", b.data.idempotency_key, { job_id: id, photo_ids: b.data.photo_ids, mode: m });

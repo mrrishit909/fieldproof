@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { hhmm, plural, type Order } from "./api";
 import { Device } from "./Device";
-import { Gate, useApp } from "./main";
+import { Gate, Link, useApp } from "./main";
 import { initDevice, reloadDevice, useDevice, waiting } from "./sync";
 
 const BLK: Record<string, string> = { "On site": "on", Scheduled: "sch", "Follow-up raised": "fu" };
@@ -11,18 +11,21 @@ const CHIP: Record<string, string> = { "Follow-up raised": "s-open", "On site": 
 
 export function Work() {
   const { session, start } = useApp();
-  const [out, setOut] = useState<number | null>(null);
+  const [out, setOut] = useState<{ lost: number; pilot: boolean } | null>(null);
   const outH = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (out != null) outH.current?.focus(); }, [out]);
-  if (out != null) return (
+  useEffect(() => { if (out) outH.current?.focus(); }, [out]);
+  if (out) return (
     <div className="panel">
       <h1 ref={outH} tabIndex={-1}>Signed out</h1>
-      <p>{out ? `This phone was cleared. ${plural(out, "item")} that had not synchronized ${out === 1 ? "was" : "were"} discarded.` : "This phone was cleared. Everything had already synchronized."}</p>
-      <button className="btn blue" type="button" onClick={async () => { if (await start()) { setOut(null); void reloadDevice(); } }}>Sign in again (restarts the sample)</button>
+      <p>{out.lost ? `This phone was cleared. ${plural(out.lost, "item")} that had not synchronized ${out.lost === 1 ? "was" : "were"} discarded.` : "This phone was cleared. Everything had already synchronized."}</p>
+      {out.pilot ? <a className="btn blue" href="/login">Sign in again</a>
+        : <button className="btn blue" type="button" onClick={async () => { if (await start()) { setOut(null); void reloadDevice(); } }}>Sign in again (restarts the sample)</button>}
     </div>
   );
-  return <Gate title="Open today's jobs">{session && <Workspace onSignedOut={setOut} />}</Gate>;
+  return <Gate title="Open today's jobs">{session && <Workspace onSignedOut={(lost) => setOut({ lost, pilot: session.workspace.kind === "pilot" })} />}</Gate>;
 }
+
+const today = () => new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
 function Workspace({ onSignedOut }: { onSignedOut: (lost: number) => void }) {
   const { session, say } = useApp();
@@ -35,7 +38,9 @@ function Workspace({ onSignedOut }: { onSignedOut: (lost: number) => void }) {
 
   const orders = d.day?.orders ?? [], day = d.day?.day;
   const techs = useMemo(() => [...new Map(orders.map((o) => [o.technician_id, o.technician])).entries()].sort(([a], [b]) => a.localeCompare(b)), [orders]);
-  const mine = orders.filter((o) => o.technician_id === (session!.member.role === "technician" ? session!.member.id : "t0"));
+  // "Your day": the signed-in technician's jobs. In the sample a supervisor looks over Imre's shoulder; in a pilot they see every job.
+  const mine = session!.member.role === "technician" ? orders.filter((o) => o.technician_id === session!.member.id)
+    : session!.workspace.kind === "pilot" ? orders : orders.filter((o) => o.technician_id === "t0");
   const pending = waiting(d.items).length;
   const shown = orders.filter((o) => (!status || o.status === status) && (!q.trim() || `${o.id} ${o.task} ${o.site} ${o.technician} ${o.contact ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())));
   const pct = (min: number) => (day ? `${(((min - day.start_min) / (day.end_min - day.start_min)) * 100).toFixed(3)}%` : "0%");
@@ -51,9 +56,10 @@ function Workspace({ onSignedOut }: { onSignedOut: (lost: number) => void }) {
     <section id="workspace" aria-labelledby="w-h1">
       <div className="wrap">
         <header className="ws-head">
-          <h1 id="w-h1" tabIndex={-1}><span className="mob">Today, {plural(mine.length, "job")}</span><span className="desk">Dispatch, Sunday 29 November</span></h1>
-          <p className="mob">Sun 29 Nov. {done} done, {onSite} on site, {mine.length - done - onSite} to go.</p>
+          <h1 id="w-h1" tabIndex={-1}><span className="mob">Today, {plural(mine.length, "job")}</span><span className="desk">Dispatch, {day?.sample === false ? today() : "Sunday 29 November"}</span></h1>
+          <p className="mob">{day?.sample === false ? today() : "Sun 29 Nov"}. {done} done, {onSite} on site, {mine.length - done - onSite} to go.</p>
           <p className="desk">{plural(orders.length, "job")}, {plural(techs.length, "technician")}. {pending ? `This phone holds ${plural(pending, "item")} the office has not received.` : "Nothing is waiting on this device."}</p>
+          {session!.workspace.kind === "pilot" && session!.member.role !== "technician" && <Link className="btn sm cap" to="/orders/new">Create a work order</Link>}
         </header>
 
         {day && <div className="board" role="group" aria-label={`Schedule by technician, ${hhmm(day.start_min)} to ${hhmm(day.end_min)}`}>
@@ -66,7 +72,7 @@ function Workspace({ onSignedOut }: { onSignedOut: (lost: number) => void }) {
               <div className="lane" key={id}>
                 <div className="tech">{name}</div>
                 <div className="trk">
-                  <span className="now" style={{ left: pct(day.now_min) }} />
+                  {day.now_min != null && <span className="now" style={{ left: pct(day.now_min) }} />}
                   {orders.filter((o) => o.technician_id === id).map((o) => (
                     <button type="button" key={o.id} className={`blk ${BLK[o.status] ?? ""}`} aria-pressed={picked === o.id} onClick={() => pick(o)}
                       style={{ left: pct(o.start_min), width: `calc(${pct(o.end_min - o.start_min + day.start_min)} - 4px)` }}
@@ -77,7 +83,7 @@ function Workspace({ onSignedOut }: { onSignedOut: (lost: number) => void }) {
             ))}
           </div>
           <div className="legend">
-            <span><i />Report done</span><span><i className="on" />On site</span><span><i className="sch" />Scheduled</span><span><i className="fu" />Follow-up raised</span><span><i className="nw" />Now, {hhmm(day.now_min)} (sample day)</span>
+            <span><i />Report done</span><span><i className="on" />On site</span><span><i className="sch" />Scheduled</span><span><i className="fu" />Follow-up raised</span>{day.now_min != null && <span><i className="nw" />Now, {hhmm(day.now_min)} (sample day)</span>}
             <span className="picked">{sel ? `${sel.id}: ${sel.status}, ${hhmm(sel.start_min)} to ${hhmm(sel.end_min)}` : "Select a job to find it in the list."}</span>
           </div>
         </div>}
@@ -108,7 +114,7 @@ function Workspace({ onSignedOut }: { onSignedOut: (lost: number) => void }) {
                         {o.live && <small>{pending ? `Saved on device: ${pending} waiting` : `Office has ${plural(o.office_actions ?? 0, "action")}`}</small>}</td>
                     </tr>
                   ))}
-                  {shown.length === 0 && <tr><td colSpan={5}>No job matches. Clear the filters to see all {orders.length}.</td></tr>}
+                  {shown.length === 0 && <tr><td colSpan={5}>{orders.length ? `No job matches. Clear the filters to see all ${orders.length}.` : "No work orders yet."}</td></tr>}
                 </tbody>
               </table>
             </div>

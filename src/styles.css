@@ -96,6 +96,15 @@ main{display:flow-root;min-height:100vh}
 .panel.in-device{margin:16px}
 .panel .btn{width:100%}
 
+.panel.wide{max-width:44rem;justify-items:stretch}
+.form{display:grid;gap:12px}
+.order .lines legend{font:700 1.375rem/1.2 var(--cond);text-transform:uppercase;letter-spacing:.05em;padding:0;margin-bottom:6px}
+.order .lines ol{display:grid;gap:12px;margin:8px 0}
+.order .lines li{display:grid;gap:8px;padding:12px;border:2px solid var(--ink);background:var(--mist)}
+.order .lines li .btn{justify-self:start;width:auto}
+.order .lines>.btn{width:auto;justify-self:start}
+@media (min-width:768px){.order .lines li{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:end}.order .lines li .ck,.order .lines li .btn{align-self:center}}
+
 /* ============ LANDING ============ */
 #landing .wrap{max-width:1368px;margin:0 auto;padding:16px 16px 48px;display:grid;gap:16px 24px}
 .pitch h1{font:700 2.25rem/1.05 var(--cond);text-transform:uppercase;letter-spacing:.01em}

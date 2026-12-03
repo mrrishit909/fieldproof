@@ -60,9 +60,11 @@ export const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : Array.fro
 
 export type Role = "technician" | "supervisor" | "dispatcher";
 export type Member = { id: string; display_name: string; role: Role };
-export type SessionInfo = { workspace: { id: string; kind: string; name: string; expires_at: string | null }; member: Member; members: Member[]; analysis_mode: "recorded" | "live"; recorded_label: string };
+export type Live = { available: boolean; reason: string | null; message: string | null; model: string | null };
+export type SessionInfo = { workspace: { id: string; kind: "demo" | "pilot"; name: string; expires_at: string | null }; member: Member; members: Member[]; analysis_mode: "recorded" | "live"; live: Live; recorded_label: string };
 export type Order = { id: string; technician_id: string; technician: string; task: string; site: string; contact: string | null; start_min: number; end_min: number; status: string; live?: boolean; office_actions?: number };
-export type Day = { day: { start_min: number; end_min: number; now_min: number }; orders: Order[] };
+// current: the job the technician screen and the report link open. now_min is null outside the sample's fixed day.
+export type Day = { day: { start_min: number; end_min: number; now_min: number | null; sample: boolean }; orders: Order[]; current: string | null };
 
 export const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;

@@ -1,7 +1,7 @@
 // Two readings of one revision. Report: the crew's working view, where every edit becomes a new revision.
 // CustomerCopy: the public document behind an unguessable link, led by what was done and whether it was accepted.
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, fmtStamp, useApi, type Checked, type JobView, type ReportContent, type Revision, type Section, type Sections } from "./api";
+import { ApiError, api, fmtStamp, useApi, type Checked, type Day, type JobView, type ReportContent, type Revision, type Section, type Sections } from "./api";
 import { ActAs } from "./Device";
 import { Failure, Gate, Link, useApp } from "./main";
 
@@ -40,8 +40,23 @@ function ChecklistSummary({ c }: { c: ReportContent["checklist"] }) {
 }
 
 /* ================= crew view ================= */
-export function Report({ id }: { id: string }) {
-  return <Gate title="Open the sample report"><ReportInner id={id} /></Gate>;
+export function Report({ id }: { id: string | null }) {
+  return <Gate title="Open the sample report">{id ? <ReportInner id={id} /> : <CurrentReport />}</Gate>;
+}
+
+// /report with no number: the report of the job this person is working on. An empty workspace has none.
+function CurrentReport() {
+  const day = useApi<Day>("/api/work-orders");
+  if (day.error && !day.data) return <Failure error={day.error} retry={day.reload} />;
+  if (!day.data) return <div className="panel"><p className="loading" aria-busy="true">Loading the report</p></div>;
+  if (day.data.current) return <ReportInner id={day.data.current} />;
+  return (
+    <div className="panel">
+      <h1 tabIndex={-1}>No work order yet</h1>
+      <p>A report belongs to a work order. This workspace has none with a checklist yet.</p>
+      <Link className="btn cap" to="/work">Go to the workspace</Link>
+    </div>
+  );
 }
 
 function ReportInner({ id }: { id: string }) {
@@ -135,6 +150,7 @@ function ReportInner({ id }: { id: string }) {
           <nav className="jump" aria-label="Report sections">
             {SECTION_ORDER.map((sec) => <button type="button" key={sec} onClick={() => jump(sec)}>{SECTION_NAMES[sec]} <b>{draft[sec].length}</b></button>)}
           </nav>
+          {c.generated.mode === "live" && <p className="recorded" data-testid="live-label">Live draft by {c.generated.model}, prompt {c.generated.prompt_version}. It was written by the model from this job's notes, checklist and the photos it was shown, then checked by code. It is not approved until a supervisor approves it.</p>}
           {offline && <p className="recorded">No signal. You are reading the last copy this page loaded; changes need a connection.</p>}
 
           {SECTION_ORDER.map((s) => (
@@ -298,8 +314,10 @@ export function CustomerCopy({ token }: { token: string }) {
     </div>
   );
   const d = r.data, c = d.content;
-  const img = (item: number) => c.photos.find((p) => p.item_n === item);
-  const pair = [{ p: img(2), word: "Before" }, { p: img(5), word: "After" }].filter((x) => x.p) as { p: ReportContent["photos"][number]; word: string }[];
+  // The pair at the top: the first photo labelled "before" and the first labelled "after". A job without both shows no pair.
+  const labelled = (word: RegExp) => c.photos.find((p) => word.test(p.label));
+  const before = labelled(/\bbefore\b/i), after = labelled(/\bafter\b/i);
+  const pair = before && after ? [{ p: before, word: "Before" }, { p: after, word: "After" }] : [];
   const others = c.photos.filter((p) => !pair.some((x) => x.p.id === p.id));
   const accept = async () => {
     if (name.trim().length < 2) { setErr("Enter your full name."); nameRef.current?.focus(); return; }
@@ -360,13 +378,14 @@ export function CustomerCopy({ token }: { token: string }) {
           </td></tr>
           {others.length > 0 && <tr><td>
             <section aria-labelledby="more-h">
-              <h2 id="more-h">Other photos</h2>
+              <h2 id="more-h">{pair.length ? "Other photos" : "Photos"}</h2>
               <div className="pair">{others.map((p) => <figure key={p.id}><img src={`/api/public/report/${token}/photos/${p.id}`} alt={p.label} /><figcaption><span className="ref">{p.id}</span> {p.label}</figcaption></figure>)}</div>
             </section>
           </td></tr>}
           <tr><td>
             <footer className="cust-foot">
               <p>Codes such as <span className="ref">N-02</span>, <span className="ref">P-03</span> and <span className="ref">C-04</span> name the technician's note, the photo or the checklist line each entry rests on. A photograph cannot confirm hidden fixings, safety or fire rating; anything of that kind is listed under "What we could not confirm".</p>
+              {c.generated.mode === "live" && <p className="recorded">The wording of this report was drafted by an AI model ({c.generated.model}) from the technician's notes, checklist and photos, checked by code, and approved by {d.approved_by}.</p>}
               <p>Location data is removed from every photo before it leaves the technician's phone. This link shows this one job only and stops working on {fmtStamp(d.expires_at)}.</p>
               <button type="button" className="btn noprint" onClick={() => print()}>Print or save as PDF</button>
             </footer>

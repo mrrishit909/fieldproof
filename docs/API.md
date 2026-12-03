@@ -4,7 +4,7 @@ Same-origin JSON under `/api/*`, served by `worker/index.ts`. Written before the
 
 ## Rules that hold for every endpoint
 
-- **Auth.** A signed, httpOnly, `SameSite=Lax` cookie `fp_session` (HMAC-SHA-256, `worker/lib.ts`). It names a workspace and a member. Only `POST /api/demo/start`, `POST /api/demo/join`, `POST /api/pilot-interest`, `/api/public/*` and the operator routes under `/api/admin/*` (which use a token, not a session) work without it. A missing, expired or tampered cookie gets `401 no_session`.
+- **Auth.** A signed, httpOnly, `SameSite=Lax` cookie `fp_session` (HMAC-SHA-256, `worker/lib.ts`). It names a workspace and a member. Only `POST /api/demo/start`, `POST /api/demo/join`, `POST /api/login`, `POST /api/pilot-interest`, `/api/public/*` and the operator routes under `/api/admin/*` (which use a token, not a session) work without it. A missing, expired or tampered cookie gets `401 no_session`.
 - **Workspace authorization.** On every request the member row is read again from the database, so the role is the stored one (the role inside the cookie is a placeholder and is never used). Every SQL statement is scoped by that `workspace_id`. A resource in another workspace is `404`, never `403`.
 - **Roles.** `technician` syncs device mutations and uploads photos, for jobs assigned to them. `technician` and `supervisor` reconcile conflicts, draft the report and edit it. Only `supervisor` approves, creates and withdraws customer links. `dispatcher` reads. Anything else is `403 forbidden`.
 - **Limits.** Bodies over 16 KB get `413 too_large`; the photo upload route allows 300 KB. Bodies are validated with Zod; a bad body gets `400 bad_request` with `issues`. A sync request carries at most 10 mutations. Lists are capped. A non-GET request whose `Origin` host differs from the request host gets `403 cross_origin`. At most 400 demo workspaces exist at once (`503 demo_full`); each expires after 24 hours and is swept on the next demo start.
@@ -120,3 +120,15 @@ Both routes answer `404 not_found` unless the `ADMIN_TOKEN` secret is set, and `
 - `402 { error: { code } }` when the meter refuses before paying: `no_key`, `stale_prices`, `unknown_model`, `prompt_too_large`, `cap_reached`, `kill_switch`, `ledger_unavailable`, `duplicate_run` (the `run_id` was used before; nothing is reserved again). The meter makes its free token count before it reserves, so `cap_reached`, `kill_switch` and `duplicate_run` follow one unbilled token-count request.
 - `502 { error: { code: "provider_error" } }` when the provider call fails. No provider text is returned. The ledger row is `released` (a 4xx) or `unknown` (reservation held).
 - `400 bad_request`, `413 too_large` as elsewhere.
+
+## Pilot sign-in and the pilot's own work order
+
+`POST /api/login` (public) with `{ workspace_id (max 64), invite_code (8 to 128) }` returns `200 { workspace_id, member }` and a 14-day `fp_session` cookie for a workspace of kind `pilot`. Errors: `401 bad_login` with one message whether the workspace is unknown, is not a pilot, or the code is wrong (every member's hash is compared, without early exit); `429 rate_limited` after five attempts per address and workspace in fifteen minutes (the address is stored only as a keyed hash); `400`. Audit: `auth.login`. `POST /api/session/end` signs out.
+
+`GET /api/session` also returns `live: { available, reason, message, model }`. `reason` is one of `demo`, `no_key`, `stale_prices`, `ledger_unavailable`, `kill_switch`, `cap_reached`, or `null` when a live draft can be requested. `analysis_mode` is `live` for every pilot workspace and `recorded` for every sample workspace, whatever is configured on the server.
+
+`GET /api/work-orders` also returns `current` (the newest work order with a checklist; for a technician, the newest assigned to them; `null` in an empty workspace) and `day.sample` (`false` for a pilot, where `day.now_min` is `null`).
+
+`POST /api/work-orders` (supervisor or dispatcher, pilot workspaces only) with `{ task (3 to 120), site (3 to 160), contact? (max 80), technician_id, start_min? (0 to 1439), items[1..20]: { label (2 to 120), type: "tick" | "photo" | "note" | "hand", safety } }` returns `201 { job }`. The order is numbered `FP-1001` upward within the workspace. Errors: `403 not_pilot` in a sample workspace, `403 forbidden` for a technician, `422 unknown_technician`, `422 limit_reached` at 50 orders, `409 version_conflict`, `400`. Audit: `order.create`.
+
+`POST /api/work-orders/:id/report` in a pilot workspace is a paid call. If live drafting is unavailable it answers `503 live_unavailable` with `reason` and the same sentence the screen shows, and creates no job. A job that fails carries a short `error` code; `worker/messages.ts` holds the sentence for each.

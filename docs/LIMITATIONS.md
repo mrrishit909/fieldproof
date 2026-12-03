@@ -29,10 +29,20 @@ Stated plainly. Nothing below is hidden behind the sample.
 - More than four selected photos: the fifth onward is not shown to the model. Each gets a code-written line saying it exists and was not examined, and nothing the model says about it can stand as observed evidence.
 - Which checklist items are safety-relevant is a flag on the item. In the sample one item carries it; there is no screen to set it.
 
+## The pilot path, as built
+
+- A pilot workspace has exactly two people, a supervisor and a technician, created by the operator. Nobody can be added, renamed or removed through the product, and a lost invite code has to be replaced by hand.
+- A pilot can create work orders (task, site, contact, technician, up to 20 checklist lines with a kind and a safety flag; 50 orders per workspace). A work order cannot be edited or deleted once created, and neither can a checklist line.
+- The technician screen shows one job: the newest work order assigned to them. Earlier jobs stay readable at `/report/FP-<number>` but cannot be reopened on the phone.
+- A live draft sends at most four photos. No live draft with real photographs has been evaluated; vision quality is unknown.
+- When live drafting is off, a pilot cannot draft at all. There is no recorded fallback, by decision.
+- Work order times are taken from the browser's clock when the order is created; there is no scheduling.
+- The wording rule that links a claim to a safety-relevant line also holds claims that merely mention the same object (a second loose bracket on a job whose safety line is "Refix bracket"). They appear under "uncertain" with the reason; the supervisor can move them back by citing a photo.
+
 ## Missing
 
-- Pilot sign-in. There is no way to create a non-demo workspace through the product.
-- Creating or editing work orders, checklists, schedules or members.
+- Self-serve sign-up, password reset, member management.
+- Editing or deleting work orders and checklists; schedules.
 - Deleting a photo or a note, or undoing a checklist action.
 - Branded reports, email or SMS delivery of the customer link, billing.
 - A retention job. Demo workspaces are swept after 24 hours on the next demo start; pilot data is deleted by hand (see `DEPLOYMENT.md`).
