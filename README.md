@@ -54,15 +54,13 @@ Sample tools on the technician screen add a second device (for a conflict) and a
 
 ## Walkthrough
 
-`/walkthrough/` is a self-contained page: capture with no signal, send twice, see which draft lines code lets stand, approve, accept, and see what an edit does. No sign-in, no API call. The same thing as one file with no network requests is `walkthrough/standalone.html` (rebuild with `npm run walkthrough`); `walkthrough/ARTIFACT_PROMPT.md` is a prompt that recreates it as a Claude.ai Artifact.
+`/walkthrough/` is a self-contained page: capture with no signal, send twice, see which draft lines code lets stand, approve, accept, and see what an edit does. No sign-in, no API call. The same thing as one file with no network requests is `walkthrough/standalone.html` (rebuild with `npm run walkthrough`);
 
-## Claude Code skill: assemble a reviewed job report
+## Report check script
 
-`.claude/skills/assemble-job-report/` is a project skill for the product's core task: given technician notes, photo descriptions with IDs and a checklist, draft claimed work, observed evidence, uncertain items and missing photos, each attributed to an ID, never certifying hidden repair quality or safety. It comes with a dependency-free checker that applies the same gate as the product, and needs no API key.
+`tools/assemble-job-report/check.mjs` applies the same gate as the product to a job report draft: every entry must cite a note, photo or checklist item on the job, and safety or hidden-quality claims move to "uncertain". It has no dependencies and needs no API key.
 
-- **In this repository:** open it in Claude Code and run `/assemble-job-report examples/job-input.json`.
-- **As a plugin elsewhere:** the repository carries `.claude-plugin/plugin.json`. Clone it and start Claude Code with `claude --plugin-dir /path/to/fieldproof`, or add the repository to a plugin marketplace you use and install `fieldproof` from there.
-- **Check a draft by hand:** `node .claude/skills/assemble-job-report/check.mjs examples/job-input.json examples/job-draft.json` (exit 0), and the same with `examples/job-draft-flawed.json` (exit 1: one invented photo ID rejected, one safety claim moved to uncertain).
+- **Check a draft:** `node tools/assemble-job-report/check.mjs examples/job-input.json examples/job-draft.json` (exit 0), and the same with `examples/job-draft-flawed.json` (exit 1: one invented photo ID rejected, one safety claim moved to uncertain).
 
 `examples/completion-report-FP-2262.json` and `.pdf` are the export the demo produces: the customer copy of the sample job.
 

@@ -38,7 +38,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, build and the Chromi
 | unit and e2e "pilot" (`worker/pilot.test.ts` with a mocked SDK, `e2e/pilot.spec.ts`) | Sign-in: wrong code, unknown workspace and a sample workspace get one refusal; rate limit; sign out. An empty workspace, one work order with caps and role checks. Tenant boundary between two pilots and between pilot and sample. The live draft sends the uploaded photos as images, is labeled with model and prompt version and never as recorded. Each reason live is off has its own sentence; no job is created when it is. The sample stays recorded with a key bound. |
 | unit "ledger" | Concurrent reservations near the cap admit only what fits; a run ID never reserves twice; the kill switch and stale prices refuse. |
 | API "revisions, approval and acknowledgement", "send back", "photo upload", "pilot interest" | Role checks; the immutability trigger; an edit after sign-off voids the acceptance; upload token expiry; metadata and size refusal; the pilot form's consent, private storage and both rate caps. |
-| unit "assemble-job-report skill" | The skill's dependency-free checker gives the same result as `checkDraft` on the committed examples. |
+| unit "assemble-job-report check script" | The dependency-free check script gives the same result as `checkDraft` on the committed examples. |
 
 ## By hand, not automated
 

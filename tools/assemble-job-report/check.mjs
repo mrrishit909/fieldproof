@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Dependency-free checker for a job report draft. It mirrors checkDraft in worker/report.ts so the skill works with
-// nothing installed; worker/skill.test.ts fails if the two ever disagree on the committed examples.
+// Dependency-free checker for a job report draft. It mirrors checkDraft in worker/report.ts so it works with
+// nothing installed; worker/check-script.test.ts fails if the two ever disagree on the committed examples.
 // Usage: node check.mjs <input.json> <draft.json>     Exit 0: clean. 1: entries rejected or moved. 2: unreadable input.
 import { readFileSync } from "node:fs";
 

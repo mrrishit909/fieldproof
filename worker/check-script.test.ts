@@ -1,15 +1,15 @@
-// The skill's dependency-free checker must agree with the product's gate on the committed examples.
+// The dependency-free check script must agree with the product's gate on the committed examples.
 import { describe, expect, it } from "vitest";
 import input from "../examples/job-input.json";
 import good from "../examples/job-draft.json";
 import flawed from "../examples/job-draft-flawed.json";
 // @ts-expect-error plain JavaScript module, no types on purpose
-import { check } from "../.claude/skills/assemble-job-report/check.mjs";
+import { check } from "../tools/assemble-job-report/check.mjs";
 import { Draft, checkDraft, knownFrom } from "./report";
 
 const known = knownFrom(input, input.photos.filter((p) => p.description).map((p) => p.id));
 
-describe("assemble-job-report skill", () => {
+describe("assemble-job-report check script", () => {
   it("its checker and checkDraft give the same result for the clean and the flawed example", () => {
     for (const d of [good, flawed]) expect(check(input, d)).toEqual(checkDraft(Draft.parse(d), known));
   });
