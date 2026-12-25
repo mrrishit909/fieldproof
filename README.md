@@ -2,6 +2,8 @@
 
 A phone-first workspace for a small maintenance crew. A technician documents a job on site, with or without signal; the office receives each action exactly once; a report is drafted from the notes, photos and checklist; a supervisor approves one revision; the customer opens a link and accepts that exact revision.
 
+Try the walkthrough in your browser (synthetic data, no sign-in, nothing is sent): https://mrrishit909.github.io/fieldproof/
+
 This build is a thin working journey in **fixture mode**. All data is synthetic: the crew, the sites, the jobs and every person named are fictional, and the pictures are original drawings labelled "Illustrative drawing", not photographs.
 
 ## Quick start (demo mode, no accounts, no API key)
